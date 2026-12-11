@@ -20,7 +20,7 @@ usage() {
 Usage: verify.sh [options]
 
   --run ID              Failure run id (provides the tag for reproduction)
-  --tag TAG             Zed tag for reproduction
+  --tag TAG             gpui tag for reproduction
   --target NAME         Crate to reproduce; repeatable
   --full                Run the full host crate matrix + isolated packaging
   --changed-from REF    Git ref to diff against (default: origin/main)
@@ -55,7 +55,7 @@ cargo_env
 if [ -z "$TAG" ] && [ -n "$RUN" ]; then
   meta="$CACHE_DIR/$RUN/meta.json"
   if [ -f "$meta" ]; then
-    TAG="$(jq -r '.zed_tag // empty' "$meta" 2>/dev/null || true)"
+    TAG="$(jq -r '.gpui_tag // .zed_tag // empty' "$meta" 2>/dev/null || true)"
   fi
   [ "$TAG" = "unknown" ] && TAG=""
 fi

@@ -1,10 +1,26 @@
 # Upstream patches and workarounds
 
-`gpui-unofficial` is generated from a Zed release, not forked. This file is the
-ledger of every place where the generated crates intentionally differ from that
-Zed tree, and why.
+`gpui-unofficial` is generated from upstream [gpui](https://github.com/zed-industries/gpui),
+not forked. This file is the ledger of every place where the generated crates
+intentionally differ from that tree, and why.
 
-_Last audited against zed `v1.26.2` (2026-10-30)._
+_Last audited against gpui `v0.3.0` (2026-12-11)._
+
+> **2026-12-11 — source switched from the zed monorepo to `zed-industries/gpui`.**
+>
+> Releases now track gpui's own `vX.Y.Z` tags instead of Zed's release tags. The
+> crate roster is the modular upstream set (`gpui`, `gpui_platform*`,
+> `gpui_renderer_*`, …), and every upstream crate is already published on
+> crates.io at the tag's version with no git dependencies. Published
+> `gpui-unofficial` versions offset the upstream major by two (`v0.3.0` →
+> `2.3.0`) to stay ahead of the old Zed-based `1.x` line. The audit in issue
+> [#367](https://github.com/gpui-archipelago/gpui-unofficial/issues/367) found
+> that, for consumers of the published crates, the old `SRC-*`, `MAN-*`, `PUB-*`
+> and `PKG-*` workarounds are obsolete. They remain in the transform because they
+> are cheap and still guard the generated tree, but the crate-specific source
+> patches (`SRC-1`…`SRC-4`) no longer match anything: their target crates were
+> renamed or folded into the new layout. `CI-4` still applies whenever examples
+> are built from source.
 
 If you add a transform, publish, or packaging workaround, add an entry here in
 the same change. A patch without an entry is a maintenance bug: the next person

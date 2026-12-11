@@ -1,6 +1,6 @@
 ---
 name: ci-fix-local
-description: Run the former gh-aw CI Fix agent locally when a Sync/Release workflow fails. Collect a failed GitHub Actions run into a compact context bundle, reproduce it with a shallow zed checkout and a single-crate cargo check, diagnose and patch the transform/publish workflow, verify cheaply, and optionally open a draft PR from the local checkout. Use when asked to fix a failed gpui-unofficial release, investigate a release-failure issue such as #343, or run the CI fix workflow without GitHub Actions or ANTHROPIC_API_KEY.
+description: Run the former gh-aw CI Fix agent locally when a Sync/Release workflow fails. Collect a failed GitHub Actions run into a compact context bundle, reproduce it with a shallow gpui checkout and a single-crate cargo check, diagnose and patch the transform/publish workflow, verify cheaply, and optionally open a draft PR from the local checkout. Use when asked to fix a failed gpui-unofficial release, investigate a release-failure issue such as #343, or run the CI fix workflow without GitHub Actions or ANTHROPIC_API_KEY.
 ---
 
 # Local CI fix
@@ -25,7 +25,7 @@ Run these from the repository root. The scripts are
 scripts/ci-fix/collect.sh --issue 343
 #    -> target/ci-fix/<run-id>/context.md  (~5-8k tokens)
 
-# 2. Reproduce cheaply: shallow zed clone + transform + one cargo check
+# 2. Reproduce cheaply: shallow gpui clone + transform + one cargo check
 scripts/ci-fix/reproduce.sh --run <run-id>
 
 # 3. Fix the transform / publish code, then verify
@@ -35,7 +35,7 @@ scripts/ci-fix/verify.sh --run <run-id>
 scripts/ci-fix/submit.sh --run <run-id> --push
 ```
 
-The collector infers the zed tag and the first failing crate. Pass
+The collector infers the gpui tag and the first failing crate. Pass
 `--target <crate>` to reproduce a different one. `--all` runs the host matrix
 and `--isolated` runs the packaging sandbox; both are much slower.
 
@@ -122,7 +122,7 @@ the model you are already using.
   from ~130 KB of logs).
 - The agent gets targeted `read_file`/`search` tools, and tool output is
   truncated to 24 KB.
-- `reproduce.sh` reuses a shallow zed clone and a shared cargo target dir, and
+- `reproduce.sh` reuses a shallow gpui clone and a shared cargo target dir, and
   defaults to one `cargo check` instead of the full four-platform matrix.
 - `verify.sh` defaults to `cargo test -p xtask` plus one target check; the
   expensive isolated packaging and example builds are opt-in.
@@ -133,7 +133,7 @@ the model you are already using.
 
 ```
 target/ci-fix/<run-id>/
-├── meta.json     # run metadata, jobs, detected zed_tag
+├── meta.json     # run metadata, jobs, detected gpui_tag
 ├── context.md    # compact prompt bundle (send this to the model)
 ├── errors.txt    # deduplicated error digest
 ├── failure.txt   # filtered excerpt with context lines
@@ -226,15 +226,15 @@ on wasm and are exactly that. The fix belongs in CI (skip modules without the
 - **The recorded tag looks wrong** (`meta.json` says a dependency version, or
   `unknown`): re-run `collect.sh`, or pass `--tag` to `reproduce.sh`. The
   collector now prefers the `check-release` log and the workflow's own
-  `--zed-tag`/`--branch` arguments over version strings in build logs.
+  `--gpui-tag`/`--branch` arguments over version strings in build logs.
 - **An editor agent cannot read `target/ci-fix/`**: it is gitignored and
   excluded from some file tools. Use the digest that `collect.sh` prints, or
   read `target/ci-fix/<run-id>/failure.txt` from a terminal.
 - **`reproduce.sh` cannot find the tag**: `collect.sh` records it in
-  `meta.json`; pass `--tag v1.25.2` explicitly if the log did not contain it.
-- **Disk pressure**: the cache is `target/ci-fix/` (shallow zed clone + cargo
+  `meta.json`; pass `--tag v0.3.0` explicitly if the log did not contain it.
+- **Disk pressure**: the cache is `target/ci-fix/` (shallow gpui clone + cargo
   artifacts). Delete a single tag with
-  `rm -rf target/ci-fix/zed/<tag>`; nothing else depends on it.
+  `rm -rf target/ci-fix/gpui/<tag>`; nothing else depends on it.
 - **System dependencies**: the Linux check needs wayland/xkbcommon/X11 dev
   packages for the `gpui` crate. `gpui-wgpu` itself usually checks without
   them. Install the packages listed in `sync.yml` if the main crate fails.

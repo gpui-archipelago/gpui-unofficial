@@ -7,7 +7,7 @@
 #   scripts/ci-fix/collect.sh --issue 343
 #
 # Artifacts land in target/ci-fix/<run-id>/:
-#   meta.json     run metadata (plus zed_tag)
+#   meta.json     run metadata (plus gpui_tag)
 #   logs/         raw failed-job logs (for humans; never sent to the model)
 #   failure.txt   filtered error excerpt (sent to the model)
 #   errors.txt    deduplicated error digest (sent to the model)
@@ -26,7 +26,7 @@ Usage: collect.sh [options]
   --run ID              Use a specific workflow run id
   --issue NUMBER        Read the run URL from a GitHub issue
   --repo OWNER/NAME     Repository (default: gpui-archipelago/gpui-unofficial)
-  --workflow NAME       Workflow name for --latest (default: Sync Zed Releases)
+  --workflow NAME       Workflow name for --latest (default: Sync GPUI Releases)
   --out DIR             Output directory (default: target/ci-fix/<run-id>)
   --max-lines N         Failure excerpt line budget (default: 600)
   -h, --help            Show this help
@@ -127,8 +127,8 @@ done <<< "$FAILED_JOBS"
 
 [ "${#LOG_FILES[@]}" -gt 0 ] || die "no failed-job logs were downloaded"
 
-# The check-release job prints the zed tag. It usually succeeds, so it is not
-# in LOG_FILES; fetch its small log explicitly for reliable tag detection.
+# The check-release job prints the upstream tag. It usually succeeds, so it is
+# not in LOG_FILES; fetch its small log explicitly for reliable tag detection.
 CHECK_RELEASE_ID="$(jq -r '.jobs[] | select(.name == "check-release") | .databaseId' "$OUT/meta.json" | head -1)"
 if [ -n "$CHECK_RELEASE_ID" ]; then
   check_log="$OUT/logs/check-release.log"
@@ -141,7 +141,8 @@ fi
 #
 #   1. the check-release log (it prints the tag it selected);
 #   2. the failure issue title (`Release failed for vX`);
-#   3. the workflow's own echoed `run:` scripts (`--zed-tag vX`, `--branch vX`).
+#   3. the workflow's own echoed `run:` scripts (`--gpui-tag vX`,
+#      `--zed-tag vX`, `--branch vX`).
 #
 # Do NOT fall back to "the most common vX.Y.Z anywhere in the logs": dependency
 # versions are far more frequent (a run once recorded `v2.4.0` this way) and a
@@ -149,7 +150,7 @@ fi
 ZED_TAG=""
 if [ -s "$OUT/logs/check-release.log" ]; then
   ZED_TAG="$(
-    grep -ahoE '(Latest zed tag|Using manual tag): v[0-9]+\.[0-9]+\.[0-9]+' "$OUT/logs/check-release.log" 2>/dev/null \
+    grep -ahoE '(Latest (zed|gpui) tag|Using manual tag): v[0-9]+\.[0-9]+\.[0-9]+' "$OUT/logs/check-release.log" 2>/dev/null \
       | head -1 | grep -oE 'v[0-9]+\.[0-9]+\.[0-9]+' || true
   )"
 fi
@@ -158,7 +159,7 @@ if [ -z "$ZED_TAG" ] && [ -n "${ISSUE_TITLE:-}" ]; then
 fi
 if [ -z "$ZED_TAG" ]; then
   ZED_TAG="$(
-    grep -ahoE -e '--zed-tag v[0-9]+\.[0-9]+\.[0-9]+' -e '--branch v[0-9]+\.[0-9]+\.[0-9]+' "$OUT"/logs/*.log 2>/dev/null \
+    grep -ahoE -e '--gpui-tag v[0-9]+\.[0-9]+\.[0-9]+' -e '--zed-tag v[0-9]+\.[0-9]+\.[0-9]+' -e '--branch v[0-9]+\.[0-9]+\.[0-9]+' "$OUT"/logs/*.log 2>/dev/null \
       | head -1 | grep -oE 'v[0-9]+\.[0-9]+\.[0-9]+' || true
   )"
 fi
@@ -166,9 +167,9 @@ if [ -z "$ZED_TAG" ]; then
   ZED_TAG="$(jq -r '.displayTitle // empty' "$OUT/meta.json" | grep -oE 'v[0-9]+\.[0-9]+\.[0-9]+' | head -1 || true)"
 fi
 if [ -n "$ZED_TAG" ]; then
-  info "Detected zed tag: $ZED_TAG"
+  info "Detected gpui tag: $ZED_TAG"
 else
-  warn "Could not detect the zed tag; pass --tag to reproduce.sh"
+  warn "Could not detect the gpui tag; pass --tag to reproduce.sh"
   ZED_TAG="unknown"
 fi
 
@@ -190,7 +191,8 @@ python3 "$SCRIPT_DIR/build_context.py" \
   --out "$OUT/context.md"
 
 # Persist the tag next to the metadata so reproduce.sh --run can find it.
-jq --arg tag "$ZED_TAG" '. + {zed_tag: $tag}' "$OUT/meta.json" > "$OUT/meta.json.tmp"
+# `gpui_tag` is canonical; keep `zed_tag` for older collected runs.
+jq --arg tag "$ZED_TAG" '. + {gpui_tag: $tag, zed_tag: $tag}' "$OUT/meta.json" > "$OUT/meta.json.tmp"
 mv "$OUT/meta.json.tmp" "$OUT/meta.json"
 
 ln -sfn "$RUN_ID" "$CACHE_DIR/latest" 2>/dev/null || true

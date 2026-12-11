@@ -8,62 +8,46 @@ use std::sync::OnceLock;
 use toml_edit::{DocumentMut, Item, Value};
 use walkdir::WalkDir;
 
-/// Crates to extract and publish, in topological order (dependencies first)
+/// Crates to extract and publish, in topological order (dependencies first).
+///
+/// This mirrors `<upstream>/crates` from zed-industries/gpui, not the old zed
+/// monorepo. Regenerate the order from the upstream workspace when the crate
+/// roster changes (ignore dev-dependencies; they are allowed to form cycles).
 pub const CRATE_PUBLISH_ORDER: &[&str] = &[
     // Tier 1 - Leaf crates
-    "gpui_util",
-    "gpui_shared_string",
-    "collections",
+    "gpui_macros",
+    "bench_metrics",
+    "http_client",
     "refineable/derive_refineable",
     "refineable",
-    "tooling/perf",
-    "path",
-    "util_macros",
-    "util",
-    "zlog",
-    "ztracing_macro",
-    "ztracing",
-    // Tier 2 - Core infrastructure
-    "scheduler",
+    "gpui_scheduler",
+    "gpui_shared_string",
     "sum_tree",
-    "http_client",
-    "http_client_tls",
-    "reqwest_client",
-    // Tier 3 - Main crates
-    "gpui_macros",
+    "gpui_util",
+    // Tier 2 - Core
     "gpui",
-    // Tier 4 - Platform backends
-    "gpui_wgpu",
-    "gpui_apple",
-    "gpui_ios",
-    "gpui_macos",
-    "gpui_linux",
-    "gpui_windows",
-    "gpui_web",
-    // Tier 5 - Facade
+    // Tier 3 - Platform backends and renderers
+    "gpui_platform_apple",
+    "gpui_platform_ios",
+    "gpui_renderer_wgpu",
+    "gpui_platform_linux",
+    "gpui_platform_macos",
+    "gpui_platform_web",
+    "gpui_renderer_d3d11",
+    "gpui_platform_windows",
+    // Tier 4 - Facade
     "gpui_platform",
 ];
 
-/// Crates zed only introduced partway through the release line we track.
+/// Crates upstream only introduced partway through the release line we track.
 ///
-/// `CRATE_PUBLISH_ORDER` is one flat list, but zed's crate roster moves between
-/// releases: 1.17 split the Metal renderer out of `gpui_macos` into a new
-/// `gpui_apple` crate, which does not exist at v1.16.1 or earlier. Listing such
-/// a crate without recording when it appeared breaks every sync of an older tag
-/// ("Crate not found"), and leaves `verify` waiting forever for a crate that
-/// release can never contain.
-///
-/// Keyed by zed's directory name, valued by the first zed `(major, minor)` that
-/// ships it. Add an entry here whenever you add a crate to the publish order
-/// that isn't present in the whole supported tag range.
-const CRATE_INTRODUCED_IN: &[(&str, (u32, u32))] = &[
-    // zed 1.17 moved metal_renderer.rs out of gpui_macos into gpui_apple.
-    ("gpui_apple", (1, 17)),
-    // zed 1.26 added the iOS backend and wired it into gpui_platform.
-    ("gpui_ios", (1, 26)),
-];
+/// zed-industries/gpui has shipped the full roster in every `v0.3.x` tag so far,
+/// so nothing is gated. Keep the mechanism for the first crate that appears in a
+/// later gpui minor (keyed by directory name, valued by the first `(major,
+/// minor)` that ships it).
+const CRATE_INTRODUCED_IN: &[(&str, (u32, u32))] = &[];
 
-/// Pull `(major, minor)` out of a zed tag such as `v1.16.1` or `v1.17.0-pre`.
+/// Pull `(major, minor)` out of an upstream tag such as `v0.3.0` or `v0.4.0-pre`.
 fn tag_major_minor(tag: &str) -> Option<(u32, u32)> {
     let numeric = tag.trim_start_matches('v').split(['-', '+']).next()?;
     let mut parts = numeric.split('.');
@@ -72,7 +56,7 @@ fn tag_major_minor(tag: &str) -> Option<(u32, u32)> {
     Some((major, minor))
 }
 
-/// Does zed ship `crate_name` at `zed_tag`?
+/// Does upstream ship `crate_name` at `zed_tag`?
 ///
 /// Only crates listed in [`CRATE_INTRODUCED_IN`] can answer `false`. Everything
 /// else is assumed present at every tag, so an *unexpected* absence still fails
@@ -97,20 +81,20 @@ pub fn unofficial_name(name: &str) -> String {
 }
 
 pub fn run(zed_tag: &str, zed_path: Option<&str>, output_dir: &str, use_local_deps: bool) -> Result<()> {
-    println!("Transforming gpui from zed tag: {zed_tag}");
+    println!("Transforming gpui at tag: {zed_tag}");
     if use_local_deps {
         println!("Using path dependencies for local testing");
     }
 
-    // Get or clone zed repo
+    // Get or clone the upstream gpui repo
     let zed_dir = match zed_path {
         Some(path) => {
             // Use local path as-is (assume already at correct version)
             let path = PathBuf::from(path);
-            println!("Using local zed at: {}", path.display());
+            println!("Using local gpui at: {}", path.display());
             path
         }
-        None => clone_zed(zed_tag)?,
+        None => clone_gpui(zed_tag)?,
     };
 
     // Parse zed's root Cargo.toml to get workspace dependency versions
@@ -128,7 +112,7 @@ pub fn run(zed_tag: &str, zed_path: Option<&str>, output_dir: &str, use_local_de
     let mut transformed: Vec<&str> = Vec::new();
     for crate_path in CRATE_PUBLISH_ORDER {
         if !crate_exists_at_tag(crate_name_from_path(crate_path), zed_tag) {
-            println!("Skipping: {crate_path} (not in zed {zed_tag})");
+            println!("Skipping: {crate_path} (not in gpui {zed_tag})");
             continue;
         }
         println!("Transforming: {crate_path}");
@@ -147,24 +131,24 @@ pub fn run(zed_tag: &str, zed_path: Option<&str>, output_dir: &str, use_local_de
     Ok(())
 }
 
-fn clone_zed(tag: &str) -> Result<PathBuf> {
+fn clone_gpui(tag: &str) -> Result<PathBuf> {
     let temp_dir = tempfile::tempdir()?;
     let path = temp_dir.keep();
 
-    println!("Cloning zed at tag {tag}...");
+    println!("Cloning gpui at tag {tag}...");
     let status = Command::new("git")
         .args([
             "clone",
             "--depth=1",
             "--branch",
             tag,
-            "https://github.com/zed-industries/zed.git",
+            "https://github.com/zed-industries/gpui.git",
             path.to_str().unwrap(),
         ])
         .status()?;
 
     if !status.success() {
-        bail!("Failed to clone zed repository");
+        bail!("Failed to clone gpui repository");
     }
 
     Ok(path)
@@ -350,18 +334,23 @@ fn transform_cargo_toml(
             doc.insert("lib", Item::Table(lib_table));
         }
 
-        // Add dev-dependency alias for gpui_platform so users can `use gpui_platform::...` in tests
+        // Add a dev-dependency alias for gpui_platform so users can
+        // `use gpui_platform::...` in tests. Do not overwrite an upstream
+        // entry: zed-industries/gpui declares it explicitly (with features),
+        // and path-dependency rewriting below will retarget it.
         if let Some(dev_deps) = doc.get_mut("dev-dependencies") {
             if let Some(table) = dev_deps.as_table_like_mut() {
-                let mut dep = toml_edit::InlineTable::new();
-                dep.insert("package", "gpui-platform-gpui-unofficial".into());
-                if use_local_deps {
-                    dep.insert("path", "../gpui-platform-gpui-unofficial".into());
-                    dep.insert("version", version.clone().into());
-                } else {
-                    dep.insert("version", version.clone().into());
+                if !table.contains_key("gpui_platform") {
+                    let mut dep = toml_edit::InlineTable::new();
+                    dep.insert("package", "gpui-platform-gpui-unofficial".into());
+                    if use_local_deps {
+                        dep.insert("path", "../gpui-platform-gpui-unofficial".into());
+                        dep.insert("version", version.clone().into());
+                    } else {
+                        dep.insert("version", version.clone().into());
+                    }
+                    table.insert("gpui_platform", Item::Value(Value::InlineTable(dep)));
                 }
-                table.insert("gpui_platform", Item::Value(Value::InlineTable(dep)));
             }
         }
     }
@@ -538,6 +527,91 @@ pub fn is_internal_crate(dep_name: &str) -> bool {
         .any(|path| crate_name_from_path(path) == dep_name)
 }
 
+/// Rewrite a dependency on another crate in this publish set so it points at
+/// the generated sibling (and, for publishing, at the coordinated version).
+fn internal_dep_item(
+    dep: &Item,
+    unofficial: &str,
+    version: &str,
+    use_local_deps: bool,
+) -> Item {
+    let mut new_dep = toml_edit::InlineTable::new();
+    new_dep.insert("package", unofficial.into());
+    if use_local_deps {
+        // `cargo package` rejects path deps without a version, so local mode
+        // keeps both.
+        new_dep.insert("path", format!("../{unofficial}").into());
+    }
+    new_dep.insert("version", version.into());
+
+    if let Some(table) = dep.as_table_like() {
+        if let Some(default_features) = table.get("default-features").and_then(|v| v.as_bool()) {
+            new_dep.insert("default-features", default_features.into());
+        }
+        if let Some(array) = table.get("features").and_then(|v| v.as_array()) {
+            let mut features = toml_edit::Array::new();
+            for feature in array.iter() {
+                // Skip the inspector feature, which is stripped from the
+                // generated crates (MAN-6).
+                if feature.as_str() != Some("inspector") {
+                    features.push(feature.clone());
+                }
+            }
+            if !features.is_empty() {
+                new_dep.insert("features", Value::Array(features));
+            }
+        }
+        if let Some(optional) = table.get("optional").and_then(|v| v.as_bool()) {
+            new_dep.insert("optional", optional.into());
+        }
+    }
+
+    Item::Value(Value::InlineTable(new_dep))
+}
+
+/// If `dep` is a path dependency on a crate in [`CRATE_PUBLISH_ORDER`], return
+/// that crate's directory name.
+fn internal_crate_from_dep_path(dep: &Item) -> Option<String> {
+    let path = dep.as_table_like()?.get("path")?.as_str()?;
+    let name = crate_name_from_path(path);
+    CRATE_PUBLISH_ORDER
+        .iter()
+        .any(|entry| crate_name_from_path(entry) == name)
+        .then(|| name.to_string())
+}
+
+/// Retarget explicit upstream `path` dependencies (common in dev-dependencies)
+/// at the generated siblings. Left alone, `path = "../../crates/gpui_scheduler"`
+/// does not exist in the flat output tree and also conflicts with a normal
+/// dependency on the same crate.
+fn rewrite_internal_path_deps(
+    doc: &mut DocumentMut,
+    section: &str,
+    version: &str,
+    use_local_deps: bool,
+) {
+    let Some(table) = doc
+        .get_mut(section)
+        .and_then(|deps| deps.as_table_like_mut())
+    else {
+        return;
+    };
+    let names: Vec<String> = table.iter().map(|(k, _)| k.to_string()).collect();
+    for name in names {
+        let Some(dep) = table.get(&name).cloned() else {
+            continue;
+        };
+        let Some(raw) = internal_crate_from_dep_path(&dep) else {
+            continue;
+        };
+        let unofficial = unofficial_name(&raw);
+        table.insert(
+            &name,
+            internal_dep_item(&dep, &unofficial, version, use_local_deps),
+        );
+    }
+}
+
 fn transform_dependencies(
     doc: &mut DocumentMut,
     section: &str,
@@ -547,6 +621,8 @@ fn transform_dependencies(
     use_local_deps: bool,
     removed_deps: &mut Vec<String>,
 ) -> Result<()> {
+    rewrite_internal_path_deps(doc, section, version, use_local_deps);
+
     let Some(deps) = doc.get_mut(section) else {
         return Ok(());
     };
@@ -572,47 +648,8 @@ fn transform_dependencies(
                 if is_internal {
                     // Internal crate - use package alias so code can keep using original name
                     let unofficial = unofficial_name(&dep_name);
-                    let mut new_dep = toml_edit::InlineTable::new();
-                    new_dep.insert("package", unofficial.as_str().into());
-
-                    if use_local_deps {
-                        // Use path dependency for local testing (relative to sibling crate),
-                        // plus a version requirement: `cargo package` rejects path
-                        // dependencies that don't also specify a version, since the
-                        // packaged manifest can't reference local paths.
-                        let relative_path = format!("../{unofficial}");
-                        new_dep.insert("path", relative_path.into());
-                        new_dep.insert("version", version.into());
-                    } else {
-                        // Use version for publishing
-                        new_dep.insert("version", version.into());
-                    }
-
-                    // Preserve features if any
-                    if let Some(table) = dep.as_table_like() {
-                        if let Some(features) = table.get("features") {
-                            if let Some(arr) = features.as_array() {
-                                let mut feat_arr = toml_edit::Array::new();
-                                for f in arr.iter() {
-                                    // Skip inspector feature
-                                    if f.as_str() != Some("inspector") {
-                                        feat_arr.push(f.clone());
-                                    }
-                                }
-                                if !feat_arr.is_empty() {
-                                    new_dep.insert("features", toml_edit::Value::Array(feat_arr));
-                                }
-                            }
-                        }
-                        if let Some(optional) = table.get("optional") {
-                            if let Some(b) = optional.as_bool() {
-                                new_dep.insert("optional", b.into());
-                            }
-                        }
-                    }
-
-                    // Keep the original name as the key (for aliasing)
-                    deps_table.insert(&dep_name, Item::Value(Value::InlineTable(new_dep)));
+                    let new_dep = internal_dep_item(dep, &unofficial, version, use_local_deps);
+                    deps_table.insert(&dep_name, new_dep);
                 } else {
                     // External crate - resolve from workspace
                     if let Some(workspace_dep) = workspace_deps.get(&dep_name) {
@@ -1587,9 +1624,24 @@ pub(crate) fn lookup_crates_io_version(package: &str) -> Option<String> {
     None
 }
 
+/// Map an upstream gpui tag/version to the `gpui-unofficial` version.
+///
+/// gpui is still pre-1.0 (`0.x`), while `gpui-unofficial` already shipped the
+/// Zed-based `1.x` line on crates.io. Publishing the raw `0.x` version would be
+/// a downgrade, so the major is offset by two: upstream `v0.3.0` publishes as
+/// `2.3.0`, `v0.4.1` as `2.4.1`, and a future `v1.0.0` as `3.0.0`.
+/// Unparseable inputs are returned unchanged.
+pub fn unofficial_version(tag: &str) -> String {
+    let bare = tag.trim_start_matches('v');
+    let mut parts = bare.splitn(2, '.');
+    match (parts.next().and_then(|m| m.parse::<u64>().ok()), parts.next()) {
+        (Some(major), Some(rest)) => format!("{}.{}", major + 2, rest),
+        _ => bare.to_string(),
+    }
+}
+
 fn zed_tag_to_version(tag: &str) -> String {
-    // Convert "v0.185.0" to "0.185.0"
-    tag.strip_prefix('v').unwrap_or(tag).to_string()
+    unofficial_version(tag)
 }
 
 fn read_zed_commit(zed_dir: &Path) -> Result<String> {
@@ -1597,10 +1649,10 @@ fn read_zed_commit(zed_dir: &Path) -> Result<String> {
         .args(["rev-parse", "HEAD"])
         .current_dir(zed_dir)
         .output()
-        .with_context(|| format!("Failed to read zed commit from {}", zed_dir.display()))?;
+        .with_context(|| format!("Failed to read gpui commit from {}", zed_dir.display()))?;
 
     if !output.status.success() {
-        bail!("Failed to read zed commit from {}", zed_dir.display());
+        bail!("Failed to read gpui commit from {}", zed_dir.display());
     }
 
     Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
@@ -1631,52 +1683,39 @@ fn write_metadata(
 mod tests {
     use super::*;
 
-    /// The v1.16.1 sync failure: `gpui_apple` was added to the publish order
-    /// for zed 1.17, but the scheduled run targets zed's latest *stable*
-    /// release, which was still v1.16.1 — a tag with no `crates/gpui_apple`.
-    /// The transform bailed with "Crate not found" on all four platforms.
+    /// Nothing in the current gpui roster is version-gated: every crate in
+    /// `CRATE_PUBLISH_ORDER` ships in the whole `v0.3.x` line, so the transform
+    /// must expect all of it at every tag. If a future gpui minor introduces a
+    /// crate, add it to `CRATE_INTRODUCED_IN` and extend this test with the
+    /// before/after boundary.
     #[test]
-    fn crates_are_only_expected_from_the_release_that_introduced_them() {
-        for tag in ["v1.17.0-pre", "v1.17.0", "v1.18.2", "v2.0.0"] {
-            assert!(
-                crate_exists_at_tag("gpui_apple", tag),
-                "gpui_apple exists from zed 1.17 on, including {tag}"
-            );
-        }
-        for tag in ["v1.16.1", "v1.16.0-pre", "v1.15.0", "v0.185.0"] {
-            assert!(
-                !crate_exists_at_tag("gpui_apple", tag),
-                "gpui_apple does not exist at {tag}"
-            );
-        }
-    }
-
-    /// zed 1.26 added the iOS backend. The transform must not expect it on
-    /// 1.25 and earlier, or every older sync fails with "Crate not found".
-    #[test]
-    fn gpui_ios_is_only_expected_from_zed_1_26() {
-        assert!(!crate_exists_at_tag("gpui_ios", "v1.25.2"));
-        assert!(crate_exists_at_tag("gpui_ios", "v1.26.0"));
-        assert!(crate_exists_at_tag("gpui_ios", "v1.26.2"));
-    }
-
-    /// Only crates listed in `CRATE_INTRODUCED_IN` may be skipped. Everything
-    /// else must still fail loudly when it goes missing, so an upstream rename
-    /// can't silently shrink the set of crates we publish.
-    #[test]
-    fn unlisted_crates_are_expected_at_every_tag() {
+    fn every_publish_order_crate_is_expected_at_all_gpui_tags() {
+        assert!(
+            CRATE_INTRODUCED_IN.is_empty(),
+            "the gpui roster is ungated; update this test when that changes"
+        );
         for entry in CRATE_PUBLISH_ORDER {
             let name = crate_name_from_path(entry);
-            if CRATE_INTRODUCED_IN.iter().any(|(n, _)| *n == name) {
-                continue;
+            for tag in ["v0.3.0", "v0.3.1", "v0.4.0-pre", "v1.0.0"] {
+                assert!(
+                    crate_exists_at_tag(name, tag),
+                    "{name} is not version-gated, so it must be expected at {tag}"
+                );
             }
-            assert!(
-                crate_exists_at_tag(name, "v1.0.0"),
-                "{name} is not version-gated, so it must be expected everywhere"
-            );
         }
         // An unparseable tag must not be read as "missing" either.
-        assert!(crate_exists_at_tag("gpui_apple", "nightly"));
+        assert!(crate_exists_at_tag("gpui_platform", "nightly"));
+    }
+
+    #[test]
+    fn unofficial_version_offsets_the_major_by_two() {
+        assert_eq!(unofficial_version("v0.3.0"), "2.3.0");
+        assert_eq!(unofficial_version("0.3.0"), "2.3.0");
+        assert_eq!(unofficial_version("v0.4.1"), "2.4.1");
+        assert_eq!(unofficial_version("v1.0.0"), "3.0.0");
+        assert_eq!(unofficial_version("v0.10.2-pre"), "2.10.2-pre");
+        // Unparseable input is left alone rather than panicking.
+        assert_eq!(unofficial_version("nightly"), "nightly");
     }
 
     #[test]
@@ -2147,7 +2186,7 @@ gpui_util = { workspace = true }
         .unwrap();
 
         let workspace_deps: HashMap<String, Item> = HashMap::new();
-        transform_cargo_toml(&crate_dir, dir.path(), "collections", &workspace_deps, "v1.21.0", true).unwrap();
+        transform_cargo_toml(&crate_dir, dir.path(), "collections", &workspace_deps, "v0.3.0", true).unwrap();
 
         let out = fs::read_to_string(crate_dir.join("Cargo.toml")).unwrap();
         let doc: DocumentMut = out.parse().unwrap();
@@ -2159,7 +2198,7 @@ gpui_util = { workspace = true }
         );
         assert_eq!(
             doc["dependencies"]["gpui_util"]["version"].as_str(),
-            Some("1.21.0"),
+            Some("2.3.0"),
             "internal sibling dep must also carry a version, got:\n{out}"
         );
         assert!(
@@ -2181,7 +2220,7 @@ gpui_util = { workspace = true }
 "#,
         )
         .unwrap();
-        transform_cargo_toml(&crate_dir, dir.path(), "collections", &workspace_deps, "v1.21.0", false).unwrap();
+        transform_cargo_toml(&crate_dir, dir.path(), "collections", &workspace_deps, "v0.3.0", false).unwrap();
         let out = fs::read_to_string(crate_dir.join("Cargo.toml")).unwrap();
         let doc: DocumentMut = out.parse().unwrap();
         assert!(
