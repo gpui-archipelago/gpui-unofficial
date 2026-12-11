@@ -613,9 +613,20 @@ fn transform_dependencies(
 
             if is_workspace || dep.get("workspace").is_some() {
                 if is_internal {
-                    // Internal crate - use package alias so code can keep using original name
+                    // Internal crate - use package alias so code can keep using original name.
+                    //
+                    // A `workspace = true` usage also inherits the workspace
+                    // entry's `default-features` and base `features`. Without
+                    // this, `gpui_platform_web.workspace = true` loses the
+                    // upstream `default-features = false` and pulls
+                    // `wasm_thread` into the stable web build.
                     let unofficial = unofficial_name(&dep_name);
-                    let new_dep = internal_dep_item(dep, &unofficial, version, use_local_deps);
+                    let effective = match workspace_deps.get(&dep_name) {
+                        Some(workspace_def) => resolve_workspace_dep(workspace_def, dep)?
+                            .unwrap_or_else(|| dep.clone()),
+                        None => dep.clone(),
+                    };
+                    let new_dep = internal_dep_item(&effective, &unofficial, version, use_local_deps);
                     deps_table.insert(&dep_name, new_dep);
                 } else {
                     // External crate - resolve from workspace
@@ -2096,6 +2107,69 @@ chrono = { workspace = true, default-features = true }
             doc["dependencies"]["chrono"]["default-features"].as_bool(),
             Some(true),
             "crate-level `default-features = true` override must survive, got:\n{out}"
+        );
+    }
+
+    /// An internal dependency declared with `workspace = true` must inherit the
+    /// workspace entry's `default-features`. `gpui_platform` does this for
+    /// `gpui_platform_web`, whose workspace entry sets `default-features =
+    /// false`; dropping it pulls `wasm_thread` (and the nightly/atomics wasm
+    /// setup) into what should be a stable single-threaded web build.
+    #[test]
+    fn internal_workspace_dep_inherits_default_features() {
+        let dir = tempfile::tempdir().unwrap();
+        let upstream = dir.path().join("gpui");
+        fs::create_dir_all(&upstream).unwrap();
+        fs::write(
+            upstream.join("Cargo.toml"),
+            r#"[workspace]
+members = []
+
+[workspace.dependencies]
+gpui_platform_web = { path = "crates/gpui_platform_web", default-features = false, package = "gpui_platform_web", version = "=0.3.0" }
+"#,
+        )
+        .unwrap();
+        let workspace_deps = parse_workspace_deps(&upstream).unwrap();
+
+        let crate_dir = dir.path().join("gpui_platform");
+        fs::create_dir_all(&crate_dir).unwrap();
+        fs::write(
+            crate_dir.join("Cargo.toml"),
+            r#"[package]
+name = "gpui_platform"
+version = "0.1.0"
+edition = "2021"
+
+[target.'cfg(target_family = "wasm")'.dependencies]
+gpui_platform_web.workspace = true
+"#,
+        )
+        .unwrap();
+
+        transform_cargo_toml(
+            &crate_dir,
+            dir.path(),
+            "gpui_platform",
+            &workspace_deps,
+            "v0.3.0",
+            false,
+        )
+        .unwrap();
+
+        let out = fs::read_to_string(crate_dir.join("Cargo.toml")).unwrap();
+        let doc: DocumentMut = out.parse().unwrap();
+        let dep = &doc["target"][r#"cfg(target_family = "wasm")"#]["dependencies"]
+            ["gpui_platform_web"];
+        assert_eq!(
+            dep["default-features"].as_bool(),
+            Some(false),
+            "internal workspace dep must inherit `default-features = false`, got:\n{out}"
+        );
+        assert_eq!(
+            dep["package"].as_str(),
+            Some("gpui-platform-web-gpui-unofficial"),
+            "internal workspace dep must be renamed, got:\n{out}"
         );
     }
 
