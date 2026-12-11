@@ -1,0 +1,18 @@
+[package]
+name = "refineable-gpui-unofficial"
+version = "2.3.0"
+edition = "2024"
+license = "Apache-2.0"
+repository = "https://github.com/gpui-archipelago/gpui-unofficial"
+description = "A macro for creating 'refinement' types that can be used to partially initialize or mutate a complex struct"
+
+[lib]
+path = "src/refineable.rs"
+doctest = false
+test = false
+name = "refineable"
+
+[dependencies]
+derive_refineable = { package = "derive-refineable-gpui-unofficial", version = "2.3.0" }
+
+[workspace]

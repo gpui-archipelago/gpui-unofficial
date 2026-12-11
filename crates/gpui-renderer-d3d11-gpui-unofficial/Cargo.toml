@@ -1,0 +1,30 @@
+[package]
+name = "gpui-renderer-d3d11-gpui-unofficial"
+version = "2.3.0"
+edition = "2024"
+license = "Apache-2.0"
+description = "A Direct3D 11 renderer for GPUI"
+repository = "https://github.com/gpui-archipelago/gpui-unofficial"
+
+[lib]
+path = "src/gpui_renderer_d3d11.rs"
+doctest = false
+
+[features]
+test-support = ["gpui/test-support", "dep:image"]
+
+[target.'cfg(target_os = "windows")'.dependencies]
+anyhow = { version = "1.0.86" }
+etagere = { version = "0.2" }
+gpui = { package = "gpui-unofficial", version = "2.3.0", default-features = false }
+gpui_util = { package = "gpui-util-gpui-unofficial", version = "2.3.0" }
+image = { version = "0.25.1", default-features = false, features = ["bmp", "dds", "exr", "ff", "gif", "hdr", "ico", "jpeg", "png", "pnm", "qoi", "rayon", "tga", "tiff", "webp"], optional = true }
+itertools = { version = "0.14.0" }
+log = { version = "0.4", default-features = false, features = ["std"] }
+parking_lot = { version = "0.12.1" }
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_IO", "Win32_System_LibraryLoader", "Win32_System_Ole", "Win32_System_Threading", "Win32_System_Variant", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_UI_Shell_PropertiesSystem", "Win32_UI_WindowsAndMessaging", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D11", "Win32_Graphics_DirectComposition", "Win32_Graphics_Dxgi_Common"] }
+
+[target.'cfg(target_os = "windows")'.build-dependencies]
+find-msvc-tools = { version = "0.1.11" }
+
+[workspace]

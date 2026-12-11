@@ -1,0 +1,21 @@
+[package]
+name = "derive-refineable-gpui-unofficial"
+version = "2.3.0"
+edition = "2024"
+license = "Apache-2.0"
+repository = "https://github.com/gpui-archipelago/gpui-unofficial"
+description = "A derive macro for creating refinement types in Rust"
+
+[lib]
+path = "src/derive_refineable.rs"
+proc-macro = true
+doctest = false
+test = false
+name = "derive_refineable"
+
+[dependencies]
+proc-macro2 = { version = "1.0.93" }
+quote = { version = "1.0.9" }
+syn = { version = "2.0", default-features = true, features = ["proc-macro"] }
+
+[workspace]

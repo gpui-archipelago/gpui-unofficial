@@ -1,0 +1,85 @@
+[package]
+name = "gpui-platform-apple-gpui-unofficial"
+version = "2.3.0"
+edition = "2024"
+license = "Apache-2.0"
+description = "Metal rendering, task dispatch and system services shared by GPUI's Apple backends"
+repository = "https://github.com/gpui-archipelago/gpui-unofficial"
+include = ["src/**/*", "build.rs", "gpui/**/*", "Cargo.toml", "LICENSE*"]
+
+[lib]
+path = "src/gpui_platform_apple.rs"
+doctest = false
+
+[features]
+default = []
+bench-support = ["gpui/bench-support"]
+test-support = ["gpui/test-support"]
+runtime_shaders = []
+font-kit = ["dep:font-kit", "dep:core-text", "dep:objc2-core-text", "dep:pathfinder_geometry"]
+
+[dependencies]
+gpui = { package = "gpui-unofficial", version = "2.3.0", default-features = false }
+
+[target.'cfg(any(target_os = "macos", target_os = "ios"))'.dependencies]
+anyhow = { version = "1.0.86" }
+async-task = { version = "4.8.0" }
+block2 = { version = "0.6" }
+core-foundation = { version = "0.10" }
+core-foundation-sys = { version = "0.8.6" }
+core-graphics = { version = "0.24" }
+core-text = { version = "21", optional = true }
+dispatch2 = { version = "0.3", default-features = false, features = ["std", "block2"] }
+etagere = { version = "0.2" }
+futures = { version = "0.3.34" }
+font-kit = { version = "=0.3.0", package = "zed-font-kit", default-features = false, features = ["source"], optional = true }
+gpui_util = { package = "gpui-util-gpui-unofficial", version = "2.3.0" }
+image = { version = "0.25.1", default-features = false, features = ["bmp", "dds", "exr", "ff", "gif", "hdr", "ico", "jpeg", "png", "pnm", "qoi", "rayon", "tga", "tiff", "webp"] }
+libc = { version = "0.2" }
+log = { version = "0.4", default-features = false, features = ["std"] }
+mach2 = { version = "0.6" }
+objc2 = { version = "0.6" }
+objc2-core-foundation = { version = "=0.3.2", default-features = false, features = ["std", "CFData", "CFDictionary", "CFString", "CFNumber", "CFBase", "CFCGTypes"] }
+objc2-core-graphics = { version = "=0.3.2", default-features = false, features = ["CGDirectDisplay", "CGColorSpace"] }
+objc2-core-text = { version = "0.3.2", default-features = false, features = ["std", "CTFont", "CTFontDescriptor", "CTParagraphStyle"], optional = true }
+objc2-core-video = { version = "=0.3.2", default-features = false, features = ["CVBuffer", "CVImageBuffer", "CVPixelBuffer", "CVMetalTexture", "CVMetalTextureCache", "CVReturn", "objc2", "objc2-metal"] }
+objc2-metal = { version = "0.3.2", default-features = false, features = [
+    "std",
+    "block2",
+    "dispatch2",
+    "objc2-core-foundation",
+    "MTLAllocation",
+    "MTLBlitCommandEncoder",
+    "MTLBuffer",
+    "MTLCommandBuffer",
+    "MTLCommandEncoder",
+    "MTLCommandQueue",
+    "MTLDepthStencil",
+    "MTLDevice",
+    "MTLDrawable",
+    "MTLLibrary",
+    "MTLPixelFormat",
+    "MTLRenderCommandEncoder",
+    "MTLRenderPass",
+    "MTLRenderPipeline",
+    "MTLResource",
+    "MTLTexture",
+    "MTLTypes",
+] }
+objc2-foundation = { version = "=0.3.2", default-features = false, features = ["NSArray", "NSAttributedString", "NSBundle", "NSCoder", "NSData", "NSDate", "NSDictionary", "NSEnumerator", "NSError", "NSGeometry", "NSNull", "NSObjCRuntime", "NSObject", "NSProcessInfo", "NSRange", "NSRunLoop", "NSSet", "NSString", "NSURL", "NSValue", "objc2-core-foundation", "std", "NSThread", "NSNotification", "NSOperation", "block2"] }
+objc2-quartz-core = { version = "=0.3.2", default-features = false, features = ["std", "CALayer", "CAMetalLayer", "objc2-metal", "CADisplayLink", "objc2-core-foundation", "objc2-core-graphics"] }
+objc2-security = { version = "0.3.2", default-features = false, features = ["std", "SecBase", "SecItem"] }
+parking_lot = { version = "0.12.1" }
+pathfinder_geometry = { version = "0.5", optional = true }
+smallvec = { version = "1.6", features = ["union", "const_new"] }
+thiserror = { version = "2.0.12" }
+
+[target.'cfg(any(target_os = "macos", target_os = "ios"))'.build-dependencies]
+cbindgen = { version = "0.28.0", default-features = false }
+serde_json = { version = "1.0.144", features = ["preserve_order", "raw_value"] }
+
+[target.'cfg(any(target_os = "macos", target_os = "ios"))'.dev-dependencies]
+gpui = { package = "gpui-unofficial", version = "2.3.0", default-features = false, features = ["test-support"] }
+objc2-core-video = { version = "=0.3.2", default-features = false, features = ["CVBuffer", "CVImageBuffer", "CVBase"] }
+
+[workspace]

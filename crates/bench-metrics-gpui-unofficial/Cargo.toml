@@ -1,0 +1,27 @@
+[package]
+name = "bench-metrics-gpui-unofficial"
+version = "2.3.0"
+edition = "2024"
+license = "Apache-2.0"
+description = "Criterion measurements beyond wall time, such as hardware counters and allocations"
+repository = "https://github.com/gpui-archipelago/gpui-unofficial"
+
+[lib]
+path = "src/bench_metrics.rs"
+doctest = false
+name = "bench_metrics"
+
+[features]
+test-support = []
+
+[dependencies]
+anyhow = { version = "1.0.86" }
+criterion = { version = "0.8.2", features = ["html_reports"] }
+
+[target.'cfg(unix)'.dependencies]
+libc = { version = "0.2" }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+perf-event = { version = "0.7.4", package = "perf-event2" }
+
+[workspace]
