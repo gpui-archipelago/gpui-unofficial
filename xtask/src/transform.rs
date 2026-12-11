@@ -215,26 +215,12 @@ fn transform_crate(
     // Transform Cargo.toml
     transform_cargo_toml(&dest_dir, output_dir, crate_name, workspace_deps, zed_tag, use_local_deps)?;
 
-    // Patch source files for specific crates to remove inspector feature references
-    if crate_name == "gpui_macros" || crate_name == "gpui" {
-        patch_inspector_cfgs(&dest_dir)?;
-    }
-
-    // Adapt gpui_wgpu to the crates.io wgpu release we substitute for zed's
-    // pinned git revision.
-    if crate_name == "gpui_wgpu" {
-        patch_gpui_wgpu_source(&dest_dir)?;
-    }
-
-    // Patch gpui_macos to fix unnecessary unsafe block
-    if crate_name == "gpui_macos" {
-        patch_gpui_macos_source(&dest_dir)?;
-    }
-
-    // Patch gpui_apple's build.rs to vendor shader type files and point
-    // build.rs to the vendored crate-local gpui/src directory.
-    if crate_name == "gpui_apple" {
-        patch_gpui_apple_build_rs(zed_dir, &dest_dir)?;
+    // `gpui_platform_apple`'s build.rs locates the `gpui` sources through a
+    // sibling `../gpui` directory (or a `cargo metadata` lookup by package
+    // name). Neither exists in a standalone, renamed package tree, so vendor
+    // the shader type sources and retarget the lookup at the vendored copy.
+    if crate_name == "gpui_platform_apple" {
+        patch_gpui_platform_apple_build_rs(zed_dir, &dest_dir)?;
     }
 
     Ok(())
@@ -276,9 +262,9 @@ fn transform_cargo_toml(
     let unofficial = unofficial_name(original_name);
     let version = zed_tag_to_version(zed_tag);
 
-    // Note where upstream declared proptest as a dev-dependency before the
-    // dependency pass strips it (it is a git-only pin). `add_proptest_dependency`
-    // puts it back in the same table further down.
+    // Note where upstream declared proptest as a dev-dependency so it can be
+    // kept/re-added in the same table further down. `add_proptest_dependency`
+    // fills in the explicit feature and optional dependency.
     let proptest_dev_dep_table = find_proptest_dev_dep_table(&doc);
 
     // Update [package] section
@@ -353,25 +339,6 @@ fn transform_cargo_toml(
                 }
             }
         }
-    }
-
-    // Remove inspector feature from gpui_macros, gpui, and gpui_platform.
-    // Must run before `transform_dependencies` below: that pass rewrites the
-    // internal `gpui` dev-dependency's `features = ["inspector"]` array
-    // (stripping the sole "inspector" entry down to an empty, then-omitted
-    // array) before this function's own `features == ["inspector"]`
-    // detection ever sees it, which would silently leave the whole
-    // dependency in place and recreate the gpui_macros -> gpui
-    // isolated-packaging cycle it's meant to remove.
-    //
-    // `gpui_platform` forwards its own `inspector` feature to `gpui/inspector`
-    // (`inspector = ["gpui/inspector"]`). Since `gpui`'s `inspector` feature is
-    // stripped above, leaving that forwarding entry in place makes
-    // `gpui-platform-gpui-unofficial` request a feature `gpui-unofficial`
-    // doesn't have as soon as anything (e.g. `test-isolated`'s
-    // all-features vendor probe) activates it.
-    if original_name == "gpui_macros" || original_name == "gpui" || original_name == "gpui_platform" {
-        remove_inspector_feature(&mut doc);
     }
 
     // Transform dependencies, collecting any deps that get removed (git-only or
@@ -924,111 +891,29 @@ pub(crate) fn remove_dep_from_features(doc: &mut DocumentMut, dep_name: &str) {
 // e.g., `collections/test-support` still works because the dependency key is `collections`
 // even though the actual package is `collections-unofficial`
 
-fn remove_inspector_feature(doc: &mut DocumentMut) {
-    // Remove from [features]
-    if let Some(features) = doc.get_mut("features") {
-        if let Some(table) = features.as_table_like_mut() {
-            table.remove("inspector");
-        }
-    }
-
-    // Remove the inspector-only dependency from every dependency table it
-    // could appear in. zed's gpui_macros declares its `gpui` dev-dependency
-    // (used only for inspector-gated doctests) under `[dev-dependencies]`
-    // rather than `[dependencies]`, so both must be checked or the dev-dep
-    // survives and creates a forward-reference cycle back to `gpui` (which
-    // depends on `gpui_macros`) during isolated packaging.
-    for section in ["dependencies", "dev-dependencies", "build-dependencies"] {
-        let Some(deps) = doc.get_mut(section) else {
-            continue;
-        };
-        let Some(table) = deps.as_table_like_mut() else {
-            continue;
-        };
-        // Remove gpui dependency that's only used for inspector
-        let dep_names: Vec<_> = table.iter().map(|(k, _)| k.to_string()).collect();
-        for name in dep_names {
-            if let Some(dep) = table.get(&name) {
-                if let Some(dep_table) = dep.as_table_like() {
-                    // Check if this dep is only for inspector feature
-                    if let Some(features) = dep_table.get("features") {
-                        if features
-                            .as_array()
-                            .is_some_and(|arr| arr.iter().any(|f| f.as_str() == Some("inspector")) && arr.len() == 1)
-                        {
-                            table.remove(&name);
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-/// Patch source files to remove inspector feature references.
-/// Replaces various inspector cfg patterns with simpler versions.
-fn patch_inspector_cfgs(crate_dir: &Path) -> Result<()> {
-    let src_dir = crate_dir.join("src");
-    if !src_dir.exists() {
-        return Ok(());
-    }
-
-    for entry in WalkDir::new(&src_dir) {
-        let entry = entry?;
-        if entry.file_type().is_file() && entry.path().extension().is_some_and(|e| e == "rs") {
-            let content = fs::read_to_string(entry.path())?;
-
-            // Replace various inspector cfg patterns
-            let patched = content
-                // Simple case: #[cfg(any(feature = "inspector", debug_assertions))]
-                .replace(
-                    "#[cfg(any(feature = \"inspector\", debug_assertions))]",
-                    "#[cfg(debug_assertions)]"
-                )
-                // Negated case: #[cfg(not(any(feature = "inspector", debug_assertions)))]
-                .replace(
-                    "#[cfg(not(any(feature = \"inspector\", debug_assertions)))]",
-                    "#[cfg(not(debug_assertions))]"
-                )
-                // Complex case with rust_analyzer: all(any(feature = "inspector", debug_assertions), not(rust_analyzer))
-                .replace(
-                    "all(any(feature = \"inspector\", debug_assertions), not(rust_analyzer))",
-                    "all(debug_assertions, not(rust_analyzer))"
-                )
-                // Test-gated case: #[cfg(all(test, any(feature = "inspector", debug_assertions)))]
-                .replace(
-                    "#[cfg(all(test, any(feature = \"inspector\", debug_assertions)))]",
-                    "#[cfg(all(test, debug_assertions))]"
-                );
-
-            if patched != content {
-                fs::write(entry.path(), patched)?;
-            }
-        }
-    }
-
-    Ok(())
-}
-
-/// Patch gpui_apple's build.rs so it finds the 5 gpui shader type source files
+/// Patch `gpui_platform_apple`'s build.rs so it finds the gpui source files
 /// needed by cbindgen to generate scene.h.
 ///
-/// Upstream gpui_apple reaches out of its crate boundary to `../gpui/src/`.
-/// When published as an isolated package to crates.io, sibling directories do
-/// not exist. We vendor those 5 source files directly into `gpui/src/` inside
-/// the crate and patch `build.rs` to point to `.join("gpui")`.
-fn patch_gpui_apple_build_rs(zed_dir: &Path, crate_dir: &Path) -> Result<()> {
+/// Upstream reaches out of its crate boundary to `../gpui/src/`. When published
+/// as an isolated package to crates.io, sibling directories do not exist. We
+/// vendor the sources into `gpui/src/` inside the crate and patch `build.rs` to
+/// point at `.join("gpui")`. `gpui.rs` is included so the build script's
+/// `sibling.join("src/gpui.rs").is_file()` probe succeeds without falling back
+/// to a `cargo metadata` lookup by the original package name.
+fn patch_gpui_platform_apple_build_rs(zed_dir: &Path, crate_dir: &Path) -> Result<()> {
     let build_rs = crate_dir.join("build.rs");
     if !build_rs.exists() {
         return Ok(());
     }
 
-    // Vendor the 5 gpui source files needed by cbindgen into gpui/src/
+    // Vendor the gpui source files needed by cbindgen into gpui/src/. The
+    // lib root is only there for the build script's existence probe.
     let gpui_src = zed_dir.join("crates/gpui/src");
     let dest_gpui_src = crate_dir.join("gpui/src");
     fs::create_dir_all(&dest_gpui_src)?;
 
     let shader_type_files = [
+        "gpui.rs",
         "scene.rs",
         "geometry.rs",
         "color.rs",
@@ -1072,79 +957,6 @@ fn patch_gpui_apple_build_rs(zed_dir: &Path, crate_dir: &Path) -> Result<()> {
                 fs::write(&cargo_toml_path, doc.to_string())?;
             }
         }
-    }
-
-    Ok(())
-}
-
-/// Adapt `gpui_wgpu` to the crates.io `wgpu` release substituted for zed's
-/// pinned git revision.
-///
-/// zed v1.25.2 pins wgpu to a commit after crates.io 30.0.1. 30.0.1 already has
-/// `SurfaceColorSpace`, `SurfaceConfiguration::color_space`,
-/// `RequestAdapterOptions::apply_limit_buckets`, and `Queue::present`, but the
-/// pinned commit also uses three APIs that 30.0.1 does not:
-///
-/// - `DeviceDescriptor::default_queue` / `QueueDescriptor` (remove the field;
-///   30.0.1's `request_device` creates a default queue itself),
-/// - `TextureFormat::has_srgb_suffix` (30.0.1 names the same predicate
-///   `is_srgb`).
-fn patch_gpui_wgpu_source(crate_dir: &Path) -> Result<()> {
-    let src_dir = crate_dir.join("src");
-    if !src_dir.exists() {
-        return Ok(());
-    }
-
-    for entry in WalkDir::new(&src_dir) {
-        let entry = entry?;
-        if !entry.file_type().is_file() || entry.path().extension().is_none_or(|e| e != "rs") {
-            continue;
-        }
-
-        let path = entry.path();
-        let content = fs::read_to_string(path)?;
-        let mut patched = content.replace(".has_srgb_suffix()", ".is_srgb()");
-
-        // Drop the standalone `default_queue` field from DeviceDescriptor
-        // literals. The previous field keeps its trailing comma, so the
-        // remaining struct literal stays valid.
-        patched = patched
-            .lines()
-            .filter(|line| {
-                !line
-                    .trim_start()
-                    .starts_with("default_queue: wgpu::QueueDescriptor::default()")
-            })
-            .collect::<Vec<_>>()
-            .join("\n");
-        if content.ends_with('\n') {
-            patched.push('\n');
-        }
-
-        if patched != content {
-            fs::write(path, patched)?;
-        }
-    }
-
-    Ok(())
-}
-
-fn patch_gpui_macos_source(crate_dir: &Path) -> Result<()> {
-    let window_rs = crate_dir.join("src/window.rs");
-    if !window_rs.exists() {
-        return Ok(());
-    }
-
-    let content = fs::read_to_string(&window_rs)?;
-
-    // Remove unnecessary unsafe around NSBeep()
-    let patched = content.replace(
-        "unsafe { NSBeep() }",
-        "NSBeep()"
-    );
-
-    if patched != content {
-        fs::write(&window_rs, patched)?;
     }
 
     Ok(())
@@ -1461,11 +1273,11 @@ fn add_proptest_dependency(doc: &mut DocumentMut, dev_dep_target_cfg: Option<&st
     // Declare an explicit `proptest` feature and enable it from `test-support`.
     //
     // gpui gates code behind `#[cfg(feature = "proptest")]`. Upstream relies on
-    // Cargo's *implicit* feature for the optional `proptest` dependency, but our
-    // transform strips proptest (a git-only pin) and re-adds it here. The moment
-    // any feature references the dep with `dep:proptest` syntax, Cargo stops
-    // creating that implicit feature -- which turns `cfg(feature = "proptest")`
-    // into an "unexpected cfg" and fails the sync check under `-Dwarnings`.
+    // Cargo's *implicit* feature for the optional `proptest` dependency. The
+    // moment any feature references the dep with `dep:proptest` syntax, Cargo
+    // stops creating that implicit feature -- which turns
+    // `cfg(feature = "proptest")` into an "unexpected cfg" and fails the sync
+    // check under `-Dwarnings`.
     // Declaring the feature explicitly keeps the gate valid regardless of how
     // the dependency is referenced.
     if let Some(features) = doc.get_mut("features") {
@@ -1496,14 +1308,7 @@ fn add_proptest_dependency(doc: &mut DocumentMut, dev_dep_target_cfg: Option<&st
 /// Add lints configuration for crates that use custom cfg attributes.
 fn add_custom_cfg_lints(doc: &mut DocumentMut, crate_name: &str) {
     let check_cfgs: &[&str] = match crate_name {
-        "ztracing" => &["cfg(ztracing)", "cfg(ztracing_with_memory)"],
-        "util_macros" => &["cfg(perf_enabled)"],
         "gpui" => &["cfg(rust_analyzer)"],
-        // objc crate macros use cargo-clippy cfg. `gpui_apple` holds the Metal
-        // renderer that `gpui_macos` used to own, and it calls `msg_send!` too.
-        "gpui_apple" | "gpui_macos" => &["cfg(feature, values(\"cargo-clippy\"))"],
-        // nightly_coverage feature for code coverage
-        "gpui_linux" => &["cfg(feature, values(\"nightly_coverage\"))"],
         _ => return, // No custom cfgs needed
     };
 
@@ -1520,17 +1325,6 @@ fn add_custom_cfg_lints(doc: &mut DocumentMut, crate_name: &str) {
     let mut rust_lints = toml_edit::InlineTable::new();
     rust_lints.insert("unexpected_cfgs", toml_edit::Value::InlineTable(unexpected_cfgs));
 
-    // gpui_apple's Metal renderer, and gpui_macos's window/appearance code,
-    // still use `cocoa::foundation::*` APIs (NSPoint, NSSize, NSRect, NSString,
-    // NSArray, ...) that upstream `cocoa` deprecated in favor of
-    // `objc2-foundation`. zed hasn't migrated these files yet, so under our
-    // `-Dwarnings` build these deprecation warnings become hard errors (only
-    // reached once something actually compiles the crate, e.g.
-    // `cargo build --examples`, not the lighter `cargo check`).
-    if crate_name == "gpui_apple" || crate_name == "gpui_macos" {
-        rust_lints.insert("deprecated", "allow".into());
-    }
-
     let mut lints_table = toml_edit::Table::new();
     lints_table.insert("rust", Item::Value(toml_edit::Value::InlineTable(rust_lints)));
 
@@ -1541,15 +1335,10 @@ fn add_custom_cfg_lints(doc: &mut DocumentMut, crate_name: &str) {
 /// Fallback when cargo search fails (e.g., rate limits, network issues).
 ///
 /// Shared with `publish::known_fork_version` so the transform and publish
-/// fallbacks cannot disagree.
-pub(crate) fn known_git_dep_version(package: &str) -> Option<String> {
-    match package {
-        // zed pins wgpu to a git revision newer than crates.io 30.0.1. 30.0.1
-        // provides most of the API, and `patch_gpui_wgpu_source` adapts the
-        // three call sites that were added after the release.
-        "wgpu" => Some("30.0.1".to_string()),
-        _ => None,
-    }
+/// fallbacks cannot disagree. The gpui repo has no git dependencies, so this is
+/// empty; pinned forks can be added here if that changes.
+pub(crate) fn known_git_dep_version(_package: &str) -> Option<String> {
+    None
 }
 
 /// Look up the latest version of a package on crates.io via the crates.io API.
@@ -2060,71 +1849,38 @@ test-support = ["collections/test-support", "rand"]
         );
     }
 
-    /// `objc`'s `sel_impl!` -- reached through every `msg_send!` -- expands to
-    /// `#[cfg_attr(feature = "cargo-clippy", …)]`. zed silences that repo-wide
-    /// with `unexpected_cfgs = { level = "allow" }` in `[workspace.lints]`,
-    /// which the transform strips, so each extracted crate that calls
-    /// `msg_send!` needs the cfg declared here instead. The sync workflow sets
-    /// `RUSTFLAGS: -Dwarnings`, so a missing entry is a build failure.
-    ///
-    /// zed 1.17 moved the Metal renderer out of `gpui_macos` into the new
-    /// `gpui_apple` crate, taking the `msg_send!` calls with it.
+    /// `gpui`'s source uses `cfg(rust_analyzer)`. The transform strips the
+    /// workspace lints, so the extracted crate must declare it; the sync
+    /// workflow builds with `RUSTFLAGS: -Dwarnings`.
     #[test]
-    fn allows_cargo_clippy_cfg_for_every_objc_crate() {
-        for crate_name in ["gpui_apple", "gpui_macos"] {
-            let mut doc = DocumentMut::new();
-            add_custom_cfg_lints(&mut doc, crate_name);
+    fn declares_rust_analyzer_check_cfg_for_gpui() {
+        let mut doc = DocumentMut::new();
+        add_custom_cfg_lints(&mut doc, "gpui");
 
-            let check_cfg: Vec<String> = doc["lints"]["rust"]["unexpected_cfgs"]["check-cfg"]
-                .as_array()
-                .unwrap_or_else(|| panic!("{crate_name} declares no check-cfg list"))
-                .iter()
-                .filter_map(|v| v.as_str().map(str::to_string))
-                .collect();
+        let check_cfg: Vec<String> = doc["lints"]["rust"]["unexpected_cfgs"]["check-cfg"]
+            .as_array()
+            .unwrap_or_else(|| panic!("gpui declares no check-cfg list"))
+            .iter()
+            .filter_map(|v| v.as_str().map(str::to_string))
+            .collect();
 
-            assert!(
-                check_cfg.contains(&r#"cfg(feature, values("cargo-clippy"))"#.to_string()),
-                "{crate_name} calls msg_send! and must allow the cargo-clippy cfg, got {check_cfg:?}"
-            );
-        }
+        assert_eq!(check_cfg, vec!["cfg(rust_analyzer)".to_string()]);
     }
 
-    /// `gpui_apple`'s Metal renderer (`metal_renderer.rs`) and `gpui_macos`'s
-    /// window/appearance code (`window.rs`, `gpui_macos.rs`, `window_appearance.rs`)
-    /// still import `cocoa::foundation::*` APIs (NSSize, NSRect, NSString, ...),
-    /// which the `cocoa` crate has deprecated in favor of `objc2-foundation`. zed
-    /// hasn't migrated these files yet, so under the sync workflow's
-    /// `RUSTFLAGS: -Dwarnings` these deprecation warnings become build errors --
-    /// but only once something actually compiles the crate (e.g.
-    /// `cargo build --examples`); the lighter `cargo check` on just
-    /// `gpui-unofficial` doesn't pull these crates in, so it stays green while
-    /// example builds fail.
+    /// `gpui_platform_apple`'s build.rs must work both in a local transformed
+    /// workspace and after Cargo installs the crates in separate registry
+    /// directories: it vendors the gpui sources and retargets the sibling path.
     #[test]
-    fn allows_deprecated_cocoa_apis_in_gpui_apple_and_gpui_macos() {
-        for crate_name in ["gpui_apple", "gpui_macos"] {
-            let mut doc = DocumentMut::new();
-            add_custom_cfg_lints(&mut doc, crate_name);
-            assert_eq!(
-                doc["lints"]["rust"]["deprecated"].as_str(),
-                Some("allow"),
-                "{crate_name} must allow deprecated lints for its still-unmigrated cocoa usage"
-            );
-        }
-    }
-
-    /// `gpui_apple`'s build.rs must work both in a local transformed workspace
-    /// and after Cargo installs the crates in separate registry directories.
-    #[test]
-    fn patches_gpui_apple_build_rs_manifest_path() {
+    fn patches_gpui_platform_apple_build_rs_manifest_path() {
         let dir = tempfile::tempdir().unwrap();
-        let zed_dir = dir.path().join("zed");
-        let crate_dir = dir.path().join("gpui_apple");
+        let zed_dir = dir.path().join("gpui");
+        let crate_dir = dir.path().join("gpui_platform_apple");
 
         let gpui_src = zed_dir.join("crates/gpui/src");
         fs::create_dir_all(&gpui_src).unwrap();
         fs::create_dir_all(&crate_dir).unwrap();
 
-        for file in ["scene.rs", "geometry.rs", "color.rs", "window.rs", "platform.rs"] {
+        for file in ["gpui.rs", "scene.rs", "geometry.rs", "color.rs", "window.rs", "platform.rs"] {
             fs::write(gpui_src.join(file), "// dummy shader type file").unwrap();
         }
 
@@ -2137,7 +1893,7 @@ test-support = ["collections/test-support", "rand"]
         )
         .unwrap();
 
-        patch_gpui_apple_build_rs(&zed_dir, &crate_dir).unwrap();
+        patch_gpui_platform_apple_build_rs(&zed_dir, &crate_dir).unwrap();
 
         let patched = fs::read_to_string(crate_dir.join("build.rs")).unwrap();
         assert!(
@@ -2149,8 +1905,8 @@ test-support = ["collections/test-support", "rand"]
             "build.rs must not contain sibling path, got:\n{patched}"
         );
 
-        // Verify that all 5 files were vendored into gpui/src/
-        for file in ["scene.rs", "geometry.rs", "color.rs", "window.rs", "platform.rs"] {
+        // `gpui.rs` must exist for the build script's sibling probe.
+        for file in ["gpui.rs", "scene.rs", "geometry.rs", "color.rs", "window.rs", "platform.rs"] {
             assert!(
                 crate_dir.join("gpui/src").join(file).exists(),
                 "vendored file {file} must exist in gpui/src/"
@@ -2422,8 +2178,7 @@ gpui_future = { workspace = true }
 
     /// Git-only deps are substituted with a crates.io version. That
     /// substitution must preserve the usage's `default-features` and feature
-    /// list; zed's wgpu entry sets `default-features = false` and different
-    /// per-target backends (notably `webgl` for wasm).
+    /// list; upstream may pin a fork with different per-target backends.
     #[test]
     fn git_only_dep_substitution_preserves_features() {
         let dir = tempfile::tempdir().unwrap();
@@ -2469,10 +2224,9 @@ wgpu = { workspace = true, features = ["webgl"] }
         let out = fs::read_to_string(crate_dir.join("Cargo.toml")).unwrap();
         let doc: DocumentMut = out.parse().unwrap();
         let dep = &doc["target"]["cfg(target_family = \"wasm\")"]["dependencies"]["wgpu"];
-        assert_eq!(
-            dep["version"].as_str(),
-            Some("30.0.1"),
-            "git-only wgpu must map to 30.0.1, got:\n{out}"
+        assert!(
+            dep["version"].as_str().is_some_and(|v| !v.is_empty()),
+            "git-only dep must be substituted with a crates.io version, got:\n{out}"
         );
         assert_eq!(
             dep["default-features"].as_bool(),
@@ -2565,195 +2319,5 @@ struct GithubRelease {
             features.contains(&"rc"),
             "existing workspace-level feature `rc` must be preserved, got {features:?} from:\n{out}"
         );
-    }
-
-    /// zed's gpui_macros declares its inspector-only `gpui` dependency under
-    /// `[dev-dependencies]`, not `[dependencies]`. Left in place, this becomes
-    /// a forward-reference dev-dependency on `gpui` — which itself depends on
-    /// `gpui_macros` — breaking isolated packaging (`cargo package`'s lockfile
-    /// resolution needs every dependency, including dev-dependencies, to
-    /// already be resolvable).
-    #[test]
-    fn remove_inspector_feature_strips_dev_dependency_too() {
-        let mut doc: DocumentMut = r#"[package]
-name = "gpui_macros"
-version = "0.1.0"
-
-[features]
-inspector = []
-
-[dev-dependencies]
-gpui = { workspace = true, features = ["inspector"] }
-"#
-        .parse()
-        .unwrap();
-
-        remove_inspector_feature(&mut doc);
-
-        assert!(
-            doc.get("features").is_none_or(|f| f.get("inspector").is_none()),
-            "inspector feature must be removed, got:\n{doc}"
-        );
-        assert!(
-            doc["dev-dependencies"].get("gpui").is_none(),
-            "inspector-only dev-dependency must be removed, got:\n{doc}"
-        );
-    }
-
-    /// Regression test for the full `transform_cargo_toml` pipeline: calling
-    /// `remove_inspector_feature` after `transform_dependencies` (the previous
-    /// order) let the internal-crate dependency branch strip the sole
-    /// `"inspector"` entry down to an empty, then-omitted `features` array
-    /// before `remove_inspector_feature` ever saw it — leaving a plain-looking
-    /// `gpui-unofficial` dev-dependency behind and recreating the
-    /// gpui_macros -> gpui isolated-packaging cycle. `remove_inspector_feature`
-    /// must run first, while the raw `features = ["inspector"]` marker is
-    /// still intact.
-    #[test]
-    fn inspector_dev_dependency_fully_removed_through_full_transform() {
-        let dir = tempfile::tempdir().unwrap();
-        let crate_dir = dir.path().join("gpui_macros");
-        fs::create_dir_all(&crate_dir).unwrap();
-        fs::write(
-            crate_dir.join("Cargo.toml"),
-            r#"[package]
-name = "gpui_macros"
-version = "0.1.0"
-edition = "2021"
-
-[features]
-inspector = []
-
-[dev-dependencies]
-gpui = { workspace = true, features = ["inspector"] }
-"#,
-        )
-        .unwrap();
-
-        let workspace_deps: HashMap<String, Item> = HashMap::new();
-        transform_cargo_toml(&crate_dir, dir.path(), "gpui_macros", &workspace_deps, "v1.21.0", true).unwrap();
-
-        let out = fs::read_to_string(crate_dir.join("Cargo.toml")).unwrap();
-        let doc: DocumentMut = out.parse().unwrap();
-
-        assert!(
-            doc.get("dev-dependencies").is_none_or(|d| d.get("gpui").is_none()),
-            "inspector-only dev-dependency on gpui must not survive the full transform, got:\n{out}"
-        );
-    }
-
-    /// Regression test: `gpui_platform` forwards its own `inspector` feature
-    /// to `gpui`'s (`inspector = ["gpui/inspector"]`) rather than declaring an
-    /// inspector-gated dependency directly. Since `gpui`'s `inspector` feature
-    /// is stripped by the full transform, leaving this forwarding entry in
-    /// place makes the transformed `gpui-platform-gpui-unofficial` reference a
-    /// feature `gpui-unofficial` no longer has -- which `test-isolated`'s
-    /// all-features vendor probe trips over as soon as it activates every
-    /// declared feature.
-    #[test]
-    fn inspector_feature_forwarding_removed_from_gpui_platform() {
-        let dir = tempfile::tempdir().unwrap();
-        let crate_dir = dir.path().join("gpui_platform");
-        fs::create_dir_all(&crate_dir).unwrap();
-        fs::write(
-            crate_dir.join("Cargo.toml"),
-            r#"[package]
-name = "gpui_platform"
-version = "0.1.0"
-edition = "2021"
-
-[features]
-default = []
-inspector = ["gpui/inspector"]
-
-[dependencies]
-gpui.workspace = true
-"#,
-        )
-        .unwrap();
-
-        let workspace_deps: HashMap<String, Item> = HashMap::new();
-        transform_cargo_toml(&crate_dir, dir.path(), "gpui_platform", &workspace_deps, "v1.21.0", true).unwrap();
-
-        let out = fs::read_to_string(crate_dir.join("Cargo.toml")).unwrap();
-        let doc: DocumentMut = out.parse().unwrap();
-
-        assert!(
-            doc.get("features").is_none_or(|f| f.get("inspector").is_none()),
-            "gpui_platform's inspector feature-forwarding entry must not survive the full transform, got:\n{out}"
-        );
-    }
-
-    /// Regression test: zed's `window.rs` gates some test-only code with
-    /// `#[cfg(all(test, any(feature = "inspector", debug_assertions)))]`, a
-    /// pattern `patch_inspector_cfgs` previously didn't recognize. Since the
-    /// `inspector` feature is stripped from the transformed `Cargo.toml`, the
-    /// unrewritten `feature = "inspector"` reference trips `-D warnings`'
-    /// `unexpected_cfgs` lint and fails the build.
-    #[test]
-    fn patch_inspector_cfgs_handles_test_gated_pattern() {
-        let dir = tempfile::tempdir().unwrap();
-        let src_dir = dir.path().join("src");
-        fs::create_dir_all(&src_dir).unwrap();
-        fs::write(
-            src_dir.join("window.rs"),
-            r#"#[cfg(all(test, any(feature = "inspector", debug_assertions)))]
-fn some_test_only_fn() {}
-"#,
-        )
-        .unwrap();
-
-        patch_inspector_cfgs(dir.path()).unwrap();
-
-        let out = fs::read_to_string(src_dir.join("window.rs")).unwrap();
-        assert!(
-            !out.contains("inspector"),
-            "inspector feature reference must be rewritten, got:\n{out}"
-        );
-        assert!(
-            out.contains("#[cfg(all(test, debug_assertions))]"),
-            "expected test-gated cfg to be simplified to debug_assertions, got:\n{out}"
-        );
-    }
-
-    #[test]
-    fn wgpu_git_dep_maps_to_crates_io_30_0_1() {
-        assert_eq!(known_git_dep_version("wgpu").as_deref(), Some("30.0.1"));
-    }
-
-    /// zed v1.25.2 uses three wgpu APIs added after crates.io 30.0.1. The
-    /// transform substitutes 30.0.1, so those call sites must be rewritten.
-    #[test]
-    fn patch_gpui_wgpu_source_adapts_post_30_0_1_apis() {
-        let dir = tempfile::tempdir().unwrap();
-        let src_dir = dir.path().join("src");
-        fs::create_dir_all(&src_dir).unwrap();
-        fs::write(
-            src_dir.join("wgpu_context.rs"),
-            r#"fn create(adapter: &wgpu::Adapter) {
-    adapter.request_device(&wgpu::DeviceDescriptor {
-        label: Some("gpui_device"),
-        default_queue: wgpu::QueueDescriptor::default(),
-    });
-}
-"#,
-        )
-        .unwrap();
-        fs::write(
-            src_dir.join("wgpu_renderer.rs"),
-            "let format = formats.find(|f| !f.has_srgb_suffix());\n",
-        )
-        .unwrap();
-
-        patch_gpui_wgpu_source(dir.path()).unwrap();
-
-        let context = fs::read_to_string(src_dir.join("wgpu_context.rs")).unwrap();
-        assert!(!context.contains("default_queue"), "default_queue must be removed:\n{context}");
-        assert!(!context.contains("QueueDescriptor"), "QueueDescriptor must be removed:\n{context}");
-        assert!(context.contains("label: Some(\"gpui_device\"),"));
-
-        let renderer = fs::read_to_string(src_dir.join("wgpu_renderer.rs")).unwrap();
-        assert!(renderer.contains(".is_srgb()"), "has_srgb_suffix must become is_srgb:\n{renderer}");
-        assert!(!renderer.contains("has_srgb_suffix"));
     }
 }

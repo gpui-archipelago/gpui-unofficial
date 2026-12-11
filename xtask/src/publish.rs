@@ -295,17 +295,11 @@ fn patch_dep_section_git(doc: &mut DocumentMut, section: &str, removed_optionals
     }
 }
 
-/// Fallback version mapping for known Zed git forks when cargo search fails.
-/// These are well-known forks that track the official crates.io releases.
+/// Fallback version mapping for known git forks when cargo search fails.
+/// The gpui repo has no git dependencies, so this delegates to the transform's
+/// (empty) mapping; the crates.io lookup is the primary path.
 fn known_fork_version(package: &str) -> Option<String> {
-    match package {
-        "zed-font-kit" => Some("0.14".to_string()),
-        "zed-scap" => Some("0.0.8".to_string()),
-        "proptest" => Some("1".to_string()),
-        // Shared mappings (currently wgpu) live in transform.rs so the two
-        // fallbacks cannot drift.
-        _ => known_git_dep_version(package),
-    }
+    known_git_dep_version(package)
 }
 
 /// Check if a crate exists at all on crates.io (any version)

@@ -15,12 +15,12 @@ _Last audited against gpui `v0.3.0` (2026-12-11)._
 > `gpui-unofficial` versions offset the upstream major by two (`v0.3.0` →
 > `2.3.0`) to stay ahead of the old Zed-based `1.x` line. The audit in issue
 > [#367](https://github.com/gpui-archipelago/gpui-unofficial/issues/367) found
-> that, for consumers of the published crates, the old `SRC-*`, `MAN-*`, `PUB-*`
-> and `PKG-*` workarounds are obsolete. They remain in the transform because they
-> are cheap and still guard the generated tree, but the crate-specific source
-> patches (`SRC-1`…`SRC-4`) no longer match anything: their target crates were
-> renamed or folded into the new layout. `CI-4` still applies whenever examples
-> are built from source.
+> that most of the old `SRC-*`, `MAN-*`, `PUB-*` and `PKG-*` workarounds are
+> obsolete for the new layout. The crate-specific patches that no longer matched
+> anything were deleted on 2026-12-11: `SRC-1` (wgpu shim), `SRC-2` (inspector
+> cfg rewrites), `SRC-4` (`NSBeep` unsafe) and `MAN-6` (inspector feature
+> removal). The remaining entries below still guard the generated tree. `CI-4`
+> still applies whenever examples are built from source.
 
 If you add a transform, publish, or packaging workaround, add an entry here in
 the same change. A patch without an entry is a maintenance bug: the next person
@@ -36,7 +36,7 @@ Kinds used below:
 
 | kind | meaning |
 | --- | --- |
-| **source** | rewrites a `.rs` file copied from Zed |
+| **source** | rewrites a `.rs` file copied from upstream gpui |
 | **manifest** | rewrites a generated `Cargo.toml` |
 | **docs** | replaces a crate README/documentation file |
 | **publish** | changes the generated tree immediately before `cargo publish` |
@@ -47,31 +47,27 @@ Kinds used below:
 
 | id | kind | patch | why | implementation | tests |
 | --- | --- | --- | --- | --- | --- |
-| SRC-1 | source | Adapt `gpui_wgpu` to crates.io wgpu 30.0.1 | Zed pins upstream wgpu after 30.0.1; crates.io cannot take git deps | `patch_gpui_wgpu_source` | `patch_gpui_wgpu_source_adapts_post_30_0_1_apis` |
-| SRC-2 | source | Remove `inspector` cfgs from gpui/gpui_macros | The inspector feature is not published and creates a cycle | `patch_inspector_cfgs` | `patch_inspector_cfgs_handles_test_gated_pattern` |
-| SRC-3 | source | Vendor shader-type sources into `gpui_apple` | `build.rs` reaches outside the crate to `../gpui/src` | `patch_gpui_apple_build_rs` | `patches_gpui_apple_build_rs_manifest_path` |
-| SRC-4 | source | Drop `unsafe` around `NSBeep()` | `unused_unsafe` becomes an error under `-Dwarnings` | `patch_gpui_macos_source` | (none) |
+| SRC-3 | source | Vendor shader-type sources into `gpui_platform_apple` | `build.rs` reaches outside the crate to `../gpui/src` | `patch_gpui_platform_apple_build_rs` | `patches_gpui_platform_apple_build_rs_manifest_path` |
 | SRC-5 | source | Remove external font from `gpui` text example | The example embeds an asset outside the crate | `patch_text_example` | (none) |
 | SRC-6 | source | Vendor assets reached by `include_bytes!`/`include_str!` | Zed crates embed repo-root `assets/`; published crates cannot | `vendor_external_assets` | `vendors_assets_referenced_from_outside_the_crate`, `leaves_includes_that_stay_inside_the_crate_alone`, `ignores_includes_it_cannot_resolve`, `builds_relative_include_paths_with_forward_slashes` |
 | DOC-1 | docs | Generate a custom per-crate README | Upstream READMEs assume the monorepo and do not explain provenance/install | `readme::write_readmes`, `xtask/templates/crate-readme.md` | `main_crate_readme_has_platform_example`, `supporting_crate_readme_points_at_facade`, `no_placeholders_remain_for_any_crate`, `write_readmes_uses_package_description` |
 | MAN-1 | manifest | Rename packages, set version/repository/description/license, set `gpui` lib name | crates.io requirements; keep `use gpui::...` working | `transform_cargo_toml` | many in `transform.rs` |
 | MAN-2 | manifest | Alias internal dependencies to `*-gpui-unofficial` | Source keeps original crate names; published packages are renamed | `transform_dependencies` | `local_deps_use_path_and_version_for_internal_siblings` |
 | MAN-3 | manifest | Resolve workspace dependencies; strip git fields; union features; honor `default-features` override | crates.io rejects git; Cargo's `workspace = true` semantics are not a plain copy | `resolve_workspace_dep` | `workspace_dep_features_are_unioned_not_replaced`, `workspace_dep_default_features_override_is_honored` |
-| MAN-4 | manifest | Substitute or remove git-only dependencies; preserve features/default-features | crates.io rejects git-only deps; zed has several | `transform_dependencies` fallback, `known_git_dep_version`, `lookup_crates_io_version` | `git_only_dep_substitution_preserves_features` |
+| MAN-4 | manifest | Substitute or remove git-only dependencies; preserve features/default-features | crates.io rejects git-only deps; upstream may pin a fork | `transform_dependencies` fallback, `known_git_dep_version`, `lookup_crates_io_version` | `git_only_dep_substitution_preserves_features` |
 | MAN-5 | manifest | Clean `[features]` entries that referenced any removed dep | Dangling `dep:`, `dep?/` and `dep/feature` references make the manifest unparsable | `remove_dep_from_features` | `removes_dep_prefixed_feature_entries`, `matches_every_activation_form_without_overreaching`, `removed_non_optional_deps_are_stripped_from_features` |
-| MAN-6 | manifest | Remove the `inspector` feature and its deps/forwarding | Unpublished deps and a `gpui_macros` ↔ `gpui` packaging cycle | `remove_inspector_feature` | `remove_inspector_feature_strips_dev_dependency_too`, `inspector_feature_forwarding_removed_from_gpui_platform`, `inspector_dev_dependency_fully_removed_through_full_transform` |
 | MAN-7 | manifest | Add `serde/derive` when source derives `Serialize`/`Deserialize` | Standalone crates lose workspace feature unification | `ensure_serde_derive_feature` | `serde_derive_feature_is_added_when_source_uses_it` |
-| MAN-8 | manifest | Re-add crates.io `proptest` in the upstream target table and declare its feature | `proptest` is a git-only pin; gpui/sum_tree tests need it; wasm must not get it | `add_proptest_dependency` | four tests listed below |
-| MAN-9 | manifest | Declare custom `check-cfg` values; allow deprecated cocoa APIs | `-Dwarnings` turns unknown cfg and deprecation warnings into errors | `add_custom_cfg_lints` | `allows_cargo_clippy_cfg_for_every_objc_crate`, `allows_deprecated_cocoa_apis_in_gpui_apple_and_gpui_macos` |
+| MAN-8 | manifest | Keep crates.io `proptest` in the upstream target table and declare its feature | gpui/sum_tree tests need it; wasm must not get it | `add_proptest_dependency` | four tests listed below |
+| MAN-9 | manifest | Declare custom `check-cfg` values | `-Dwarnings` turns unknown cfg into errors | `add_custom_cfg_lints` | `declares_rust_analyzer_check_cfg_for_gpui` |
 | MAN-10 | manifest | Add empty `[workspace]`; remove workspace lints | Extracted crates must build standalone | `transform_cargo_toml` | covered indirectly by transform tests |
-| MAN-11 | manifest | Only expect crates from the release that introduced them | `gpui_apple` does not exist before zed 1.17 | `CRATE_INTRODUCED_IN`, `crate_exists_at_tag` | `crates_are_only_expected_from_the_release_that_introduced_them`, `unlisted_crates_are_expected_at_every_tag`, `parses_major_minor_from_stable_and_preview_tags` |
+| MAN-11 | manifest | Only expect crates from the release that introduced them | Upstream may add a crate in a later minor | `CRATE_INTRODUCED_IN`, `crate_exists_at_tag` | `every_publish_order_crate_is_expected_at_all_gpui_tags`, `parses_major_minor_from_stable_and_preview_tags` |
 | PUB-1 | publish | Strip git fields; replace/remove git-only deps | crates.io rejects any `git` field, even with a version | `patch_git_deps_for_publish`, `patch_dep_section_git`, `known_fork_version` | (none) |
 | PUB-2 | publish | Strip internal dev-dependencies | `cargo package` resolves dev-deps; they create cycles/forward refs | `strip_internal_dev_deps_everywhere` | (none) |
 | PUB-3 | publish | Fallback unofficial notice for old `crates/` trees | Clarify provenance when the template was not generated | `patch_readme_for_publish` | (none) |
 | PUB-4 | publish | Publish in dependency order with delays/retries | crates.io rate limits and sparse-index propagation | `CRATE_PUBLISH_ORDER`, `publish::run` | (none) |
 | PKG-1 | packaging | Vendor external deps from a synthetic aggregator | `cargo package` ignores `[patch]`/`[replace]`; needs a directory source | `build_external_vendor_dir` | `collects_plain_and_targeted_external_dev_deps_but_skips_path_deps` |
 | PKG-2 | packaging | Use a directory source and seed packaged siblings | Later crates must resolve earlier unpublished siblings | `write_source_replace_config`, `add_to_vendor_dir` | (none) |
-| PKG-3 | packaging | Skip compile for crates with replaced git deps, and `util` | Zed forks' APIs differ from crates.io; those crates publish `--no-verify` | `package_and_vendor` | (none) |
+| PKG-3 | packaging | Skip compile for crates with replaced git deps, and `util` | Fork APIs may differ from crates.io; those crates publish `--no-verify` | `package_and_vendor` | (none) |
 | PKG-4 | packaging | Only test crates supported on the current host | macOS/Linux/Windows/web backends cannot all build everywhere | `is_supported_on_current_host` | (none) |
 | PKG-5 | packaging | Canonicalize temp paths on macOS | `/var` is a symlink to `/private/var`; build scripts mix `file!()` and `CARGO_MANIFEST_DIR` | `canonicalize_no_verbatim` | (none) |
 | CI-1 | pipeline | Build Linux gpui/gpui_linux with `wayland,x11` | The Linux backends are feature-gated | `crate_features` in `scripts/ci-fix`, `sync.yml` | `scripts/ci-fix/verify.sh` |
@@ -83,74 +79,31 @@ Kinds used below:
 
 ## Source patches
 
-### SRC-1 — `gpui_wgpu` and wgpu 30.0.1
+### SRC-3 — `gpui_platform_apple` shader types
 
-**Upstream shape.** zed v1.25.2 pins `wgpu = { git = "https://github.com/gfx-rs/wgpu", rev = "3b3506ea...", default-features = false }`.
-That commit is *"Fix issue with surface drop panic (#10230)"* (2026-09-12) and
-is hundreds of commits past the `v30.0.1` tag. It is upstream wgpu, not a Zed
-fork.
+**Upstream shape.** `gpui_platform_apple/build.rs` runs cbindgen over the gpui
+sources `{scene,geometry,color,window,platform}.rs`, locating them through a
+sibling `../gpui` directory and falling back to a `cargo metadata` lookup by
+package name.
 
-**Change.** The transform maps the git-only dependency to crates.io `wgpu
-30.0.1` and rewrites the copied `gpui_wgpu` sources:
+**Change.** Copy those five sources plus `gpui.rs` into `gpui/src/` inside the
+crate, rewrite `.join("../gpui")` (and the legacy `../gpui-unofficial` form) to
+`.join("gpui")`, and add an `include` list so the copied tree is packaged.
+`gpui.rs` exists only so the build script's `sibling.join("src/gpui.rs")` probe
+succeeds before the metadata fallback.
 
-- drop `default_queue: wgpu::QueueDescriptor::default()` from
-  `DeviceDescriptor` literals (`wgpu_context.rs`, `wgpu_atlas.rs`);
-- rename `TextureFormat::has_srgb_suffix()` to `is_srgb()`
-  (`wgpu_renderer.rs`).
+**Why.** A published crate cannot read a sibling directory, and the renamed
+package (`gpui-unofficial`) is not found by the metadata fallback that looks for
+`gpui`. A build-dependency on gpui would be heavy and reintroduce a cycle.
 
-**Why.** `30.0.1` already has `SurfaceColorSpace`,
-`SurfaceConfiguration::color_space`, `RequestAdapterOptions::apply_limit_buckets`,
-and `Queue::present`. It lacks the three APIs above. `request_device` in 30.0.1
-creates the default queue itself, and `is_srgb` is the same predicate as
-`has_srgb_suffix` (`*self != self.remove_srgb_suffix()`), so the shim is
-behavior-preserving for zed v1.25.2.
+**Remove when.** `gpui_platform_apple` owns or vendors the types it needs.
 
-**Remove when.** An upstream wgpu release contains the three APIs and zed pins
-it. Bump `known_git_dep_version` and delete `patch_gpui_wgpu_source`.
-
-**Caveat.** If zed starts passing a non-default `QueueDescriptor` or relies on
-other post-30.0.1 wgpu behavior, this is no longer a rename/removal. Re-evaluate
-before extending the shim.
-
-### SRC-2 — inspector cfg rewrites
-
-**Upstream shape.** gpui and gpui_macros gate code with
-`#[cfg(any(feature = "inspector", debug_assertions))]` and several variants
-(negated, `rust_analyzer`-combined, `all(test, …)`).
-
-**Change.** Rewrite those cfgs to their `debug_assertions` equivalents.
-
-**Why.** The `inspector` feature is removed (MAN-6), so leaving those cfg
-references points at an unknown feature and fails `unexpected_cfgs` under
-`-Dwarnings`.
-
-**Remove when.** Inspector is published as a separate, cycle-free feature.
-
-### SRC-3 — `gpui_apple` shader types
-
-**Upstream shape.** `gpui_apple/build.rs` runs cbindgen over
-`../gpui/src/{scene,geometry,color,window,platform}.rs`.
-
-**Change.** Copy those five files into `gpui/src/` inside the crate, rewrite
-`.join("../gpui")`, `.join("../gpui-unofficial")`, and `GPUI_MANIFEST_DIR` to
-the crate-local `gpui` directory, and add an `include` list so the copied tree
-is packaged.
-
-**Why.** A published crate cannot read a sibling directory. A build-dependency
-on gpui would be heavy and reintroduce a cycle.
-
-**Remove when.** gpui_apple owns or vendors the types it needs.
-
-### SRC-4 — `gpui_macos` `NSBeep`
-
-**Upstream shape.** `unsafe { NSBeep() }` where `NSBeep` is safe.
-
-**Change.** Remove the `unsafe` block.
-
-**Why.** The sync build sets `RUSTFLAGS=-Dwarnings`, so `unused_unsafe` becomes
-an error. This patch only matters on macOS.
-
-**Remove when.** Upstream removes the unnecessary `unsafe`.
+> **Retired 2026-12-11:** `SRC-1` (wgpu shim), `SRC-2` (inspector cfg rewrites),
+> `SRC-4` (`NSBeep` unsafe) and `MAN-6` (inspector feature removal) targeted the
+> Zed monorepo layout. gpui v0.3.0 uses crates.io `wgpu`, keeps `inspector` as a
+> normal cycle-free feature (no `cfg(feature = "inspector")` remains in the
+> sources), and already calls `NSBeep()` without `unsafe`, so those transforms
+> and their tests were deleted.
 
 ### SRC-5 — text example font
 
@@ -265,8 +218,8 @@ or dev/build sections, drop it and clean up its `[features]` entries.
 Known mappings live in `transform::known_git_dep_version`; the publish-time
 duplicate is `publish::known_fork_version`. They must stay in sync.
 
-**Why.** crates.io cannot accept a git dependency. The wgpu case is SRC-1;
-`proptest` is MAN-8; other Zed forks are handled at publish time (PUB-1).
+**Why.** crates.io cannot accept a git dependency. Upstream v0.3.0 has none;
+this fallback remains for future pins.
 
 ### MAN-5 — feature cleanup
 
@@ -286,18 +239,6 @@ forwarding is kept; the cleanup remains for the next unpublished backend and
 for any dep dropped as git-only.
 
 **Remove when.** Never; this is invariant maintenance.
-### MAN-6 — inspector feature removal
-
-Remove the `inspector` feature from `gpui`, `gpui_macros`, and `gpui_platform`,
-remove dependencies whose only feature is `inspector` (including the
-`gpui_macros` dev-dependency on `gpui`), and remove
-`inspector = ["gpui/inspector"]` forwarding.
-
-**Why.** The inspector pulls in crates outside the publish set, and
-`gpui_macros` → `gpui` → `gpui_macros` is a packaging cycle. The removal must
-happen before dependency transformation so the `["inspector"]`-only dependency
-is still detectable.
-
 ### MAN-7 — serde derive
 
 If a crate's source uses `#[derive(Serialize)]` or `#[derive(Deserialize)]`,
@@ -309,34 +250,24 @@ ensure its `serde` dependency enables `derive`.
 
 ### MAN-8 — proptest
 
-`proptest` is a git-only dev-dependency in zed. The transform strips it, then
-re-adds crates.io `proptest` as an optional dependency and as a dev-dependency
-in the same target table upstream used. It also declares an explicit
-`proptest = ["dep:proptest"]` feature and enables it from `test-support`.
+Upstream already declares `proptest` as a crates.io workspace dependency, an
+optional dependency, and a target-gated dev-dependency. The transform keeps it
+in the same table and ensures the explicit `proptest = ["dep:proptest"]`
+feature exists and is enabled from `test-support`.
 
-**Why.** gpui and sum_tree tests use proptest. zed gates it behind
+**Why.** gpui and sum_tree tests use proptest. Upstream gates it behind
 `cfg(not(target_family = "wasm"))` because `rusty-fork`/`wait-timeout` are
 process-based and do not build for wasm. Re-adding it untargeted breaks the
 wasm example build. The explicit feature keeps `cfg(feature = "proptest")`
 known to `unexpected_cfgs`.
 
-### MAN-9 — custom cfg lints and deprecated cocoa
+### MAN-9 — custom cfg lints
 
-Declare `check-cfg` values for cfgs that Zed's build sets or emits:
+Declare `check-cfg` for custom cfgs the extracted sources still use. Currently
+only `gpui` needs `rust_analyzer`.
 
-| crate | cfg |
-| --- | --- |
-| `ztracing` | `ztracing`, `ztracing_with_memory` |
-| `util_macros` | `perf_enabled` |
-| `gpui` | `rust_analyzer` |
-| `gpui_apple`, `gpui_macos` | `feature = "cargo-clippy"` |
-| `gpui_linux` | `feature = "nightly_coverage"` |
-
-For `gpui_apple`/`gpui_macos`, also set `[lints.rust] deprecated = "allow"`.
-
-**Why.** `-Dwarnings` plus `unexpected_cfgs` makes unknown cfg an error. Those
-two crates still use deprecated `cocoa` APIs that upstream has not migrated to
-`objc2-foundation`.
+**Why.** `-Dwarnings` plus `unexpected_cfgs` makes an unknown cfg an error, and
+the transform strips the workspace `[lints]` that declared it.
 
 ### MAN-10 — standalone workspace
 
@@ -346,9 +277,9 @@ parent workspace.
 
 ### MAN-11 — crate introduction tags
 
-`CRATE_INTRODUCED_IN` records the first zed `(major, minor)` for crates that did
-not exist across the whole supported tag range (currently `gpui_apple` from
-1.17). `verify` filters the expected crate set with it.
+`CRATE_INTRODUCED_IN` records the first upstream `(major, minor)` for crates
+that did not exist across the whole supported tag range. It is empty for the
+gpui `v0.3.x` line; `verify` filters the expected crate set with it.
 
 **Why.** Otherwise syncing an older tag fails with "Crate not found", and
 `verify` waits forever for a crate that release can never contain.
@@ -509,12 +440,13 @@ zed bump together with CI-2.
 
 ## Known gaps and hazards
 
-- **No dedicated tests** for SRC-4, SRC-5, PUB-1..4, PKG-2..5, or CI-2/3/4.
+- **No dedicated tests** for SRC-5, PUB-1..4, PKG-2..5, or CI-2/3/4.
   They are covered by platform CI or by full release runs, not unit tests.
   Add a fixture-based test when changing one of them.
-- **Fork-version mappings are split by stage.** Shared mappings (currently
-  wgpu) live in `transform::known_git_dep_version`; publish-only forks live in
-  `publish::known_fork_version`, which delegates shared names to the transform.
+- **Fork-version mappings are split by stage.** Shared mappings live in
+  `transform::known_git_dep_version` (empty for gpui v0.3.0); publish-only
+  forks live in `publish::known_fork_version`, which delegates shared names to
+  the transform.
   Add new shared names to the transform table so both stages agree.
 - **Versions mirror Zed tags.** There is no patch-release suffix, so a fix for
   an already-published version cannot be published as `1.25.2` again. This is a
