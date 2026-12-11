@@ -440,6 +440,22 @@ jobs:
       - name: Cache cargo
         uses: Swatinem/rust-cache@v2
 
+      - name: Install system deps
+        run: |
+          # `cargo publish` verifies each crate by building it for the host;
+          # gpui-platform-linux needs fontconfig and the Wayland/X11 headers.
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwayland-dev \
+            libxkbcommon-x11-dev \
+            libx11-xcb-dev \
+            libxcb-shape0-dev \
+            libxcb-xfixes0-dev \
+            libvulkan-dev \
+            libssl-dev \
+            libfontconfig1-dev \
+            pkg-config
+
       - name: Clone gpui
         run: |
           git clone --depth=1 --branch ${{ needs.check-release.outputs.gpui_tag }} \
