@@ -211,10 +211,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install Rust nightly
-        uses: dtolnay/rust-toolchain@nightly
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
         with:
-          components: rust-src
           targets: wasm32-unknown-unknown
 
       - name: Cache cargo
@@ -238,10 +237,9 @@ jobs:
       - name: Cargo check (web)
         run: |
           cd crates/gpui-platform-web-gpui-unofficial
-          cargo -Zbuild-std=std,panic_abort check --target wasm32-unknown-unknown
-        env:
-          RUSTFLAGS: "-C target-feature=+atomics,+bulk-memory,+mutable-globals"
-          RUSTC_BOOTSTRAP: '1'
+          # Single-threaded wasm builds on stable; `multithreaded` (and the
+          # nightly/build-std/atomics setup it needs) is opt-in.
+          cargo check --target wasm32-unknown-unknown --no-default-features
 
   build-examples-linux:
     needs: [check-release, check-linux, check-macos, check-windows]
@@ -327,10 +325,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install Rust nightly
-        uses: dtolnay/rust-toolchain@nightly
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
         with:
-          components: rust-src
           targets: wasm32-unknown-unknown
 
       - name: Cache cargo
@@ -354,15 +351,14 @@ jobs:
       - name: Build web examples
         run: |
           cd crates/gpui-unofficial
-          # Discover examples and build them
+          # Discover examples and build them. The facade keeps
+          # gpui_platform's `multithreaded` feature off, so a stable
+          # single-threaded wasm build is enough.
           EXAMPLES=$(ls examples/*.rs | sed 's/\.rs$//' | sed 's/^examples\///')
-          cargo -Zbuild-std=std,panic_abort build \
+          cargo build \
           --target wasm32-unknown-unknown \
           --keep-going \
           $(for e in $EXAMPLES; do echo "--example $e"; done)
-        env:
-          RUSTFLAGS: "-C target-feature=+atomics,+bulk-memory,+mutable-globals"
-          RUSTC_BOOTSTRAP: '1'
 
       - name: Install wasm-bindgen-cli
         run: cargo install wasm-bindgen-cli
@@ -462,30 +458,36 @@ jobs:
         run: |
           VERSION="${{ needs.check-release.outputs.version }}"
           BRANCH="release/${VERSION}"
+          ORIG_SHA="$(git rev-parse HEAD)"
 
           # Configure git
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
 
           # Save crates to temp location
+          rm -rf /tmp/transformed-crates
           cp -r crates /tmp/transformed-crates
 
           # Create orphan branch with just crates/
           git checkout --orphan "$BRANCH"
           git rm -rf . || true
+          # `git rm` leaves the untracked (gitignored) crates/ tree behind;
+          # drop it so the copy below does not nest into crates/transformed-crates.
+          rm -rf crates
           cp -r /tmp/transformed-crates crates
           git add crates/
           git commit -m "Release ${VERSION} from gpui ${{ needs.check-release.outputs.gpui_tag }}"
           git push origin "$BRANCH" --force
 
-          # Return to main
-          git checkout main
+          # Return to the commit this run checked out. Do not hardcode `main`:
+          # workflow_dispatch can run from any ref (e.g. a PR branch).
+          git checkout "$ORIG_SHA"
 
       - name: Publish to crates.io
         env:
           CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
         run: |
-          # Re-transform in current directory (we're back on main)
+          # Re-transform in current directory (we're back on the original commit)
           cargo run -p xtask --release -- transform \
             --gpui-tag ${{ needs.check-release.outputs.gpui_tag }} \
             --gpui-path /tmp/gpui

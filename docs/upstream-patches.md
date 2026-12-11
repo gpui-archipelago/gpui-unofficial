@@ -71,7 +71,7 @@ Kinds used below:
 | PKG-4 | packaging | Only test crates supported on the current host | macOS/Linux/Windows/web backends cannot all build everywhere | `is_supported_on_current_host` | (none) |
 | PKG-5 | packaging | Canonicalize temp paths on macOS | `/var` is a symlink to `/private/var`; build scripts mix `file!()` and `CARGO_MANIFEST_DIR` | `canonicalize_no_verbatim` | (none) |
 | CI-1 | pipeline | Build Linux gpui/gpui_linux with `wayland,x11` | The Linux backends are feature-gated | `crate_features` in `scripts/ci-fix`, `sync.yml` | `scripts/ci-fix/verify.sh` |
-| CI-2 | pipeline | Build web with `-Zbuild-std` and atomics flags | gpui_web needs atomics and build-std | `sync.yml` | (CI only) |
+| CI-2 | pipeline | Build single-threaded wasm on stable | `gpui_platform_web` only needs nightly/build-std for its opt-in `multithreaded` feature | `sync.yml` | (CI only) |
 | CI-3 | pipeline | Run examples and isolated packaging on every supported platform | In-monorepo `cargo check` does not catch package-time failures | `sync.yml` | (CI only) |
 | CI-4 | pipeline | Only run `wasm-bindgen` on example modules that contain wasm-bindgen output | Stub examples (e.g. `native_view`) have no bindgen metadata; wasm-bindgen 0.2.130 then aborts with `failed to find intrinsics to enable clone_ref` | `sync.yml` (`Run wasm-bindgen on examples`) | (CI only) |
 
@@ -400,13 +400,17 @@ every host.
 
 ### CI-2 — web build
 
-The web job uses nightly, `-Zbuild-std=std,panic_abort`, target
-`wasm32-unknown-unknown`, and
-`RUSTFLAGS="-C target-feature=+atomics,+bulk-memory,+mutable-globals"` with
-`RUSTC_BOOTSTRAP=1`.
+The web jobs use stable Rust and the built-in `wasm32-unknown-unknown` target.
+`check-web` builds `gpui_platform_web` with `--no-default-features`, and
+`build-examples-web` builds the facade, whose `gpui_platform` dependency keeps
+`multithreaded` off.
 
-**Why.** gpui_web needs atomics and build-std; those are not available on the
-stable wasm target.
+**Why.** Only the `multithreaded` feature (`wasm_thread`, SharedArrayBuffer)
+needs nightly, `-Zbuild-std=std,panic_abort`, and
+`RUSTFLAGS="-C target-feature=+atomics,+bulk-memory,+mutable-globals"`.
+Single-threaded wasm builds on stable, which is all the release check needs.
+Switch back to the nightly setup only if the project starts shipping threaded
+wasm.
 
 ### CI-3 — examples and isolated packaging
 
