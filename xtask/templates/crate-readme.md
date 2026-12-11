@@ -4,15 +4,15 @@
 _@DESCRIPTION@_
 
 Part of **[gpui-archipelago](@SITE@)** (aka **GPUI-lago** — "jee pyu ay la go"):
-unofficial, automated builds of [Zed](https://github.com/zed-industries/zed)'s
-GPUI crates, published to crates.io.
+unofficial, automated builds of [gpui](https://github.com/zed-industries/gpui)'s
+crates, published to crates.io.
 
-This package is the published build of `@ORIGINAL@`, generated from zed
+This package is the published build of `@ORIGINAL@`, generated from gpui
 `@ZED_TAG@` (`@ZED_COMMIT@`) at version `@VERSION@`.
 
 - **Website and project** — <@SITE@>
 - **Source and release automation** — <@REPOSITORY@>
-- **Original crate** — <https://github.com/zed-industries/zed/tree/@ZED_TAG@/@ORIGINAL_PATH@>
+- **Original crate** — <https://github.com/zed-industries/gpui/tree/@ZED_TAG@/@ORIGINAL_PATH@>
 
 ## Install
 
@@ -28,16 +28,18 @@ cargo add @CRATE@
 
 ## Versioning
 
-Versions mirror Zed's release tags: zed `@ZED_TAG@` publishes as `@VERSION@`.
-Because the version is taken verbatim from Zed's semver, an already-published
-version cannot be replaced; a fix has to wait for the next Zed release.
+Versions are derived from gpui's release tags with the major offset by two, so
+the new line stays ahead of the old Zed-based `1.x` releases: gpui `@ZED_TAG@`
+publishes as `@VERSION@`. Because the version is derived from gpui's semver with
+a fixed offset, an already-published version cannot be replaced; a fix has to
+wait for the next gpui release.
 
 ## Release notes and API changes
 
 - **Release notes** — <https://github.com/gpui-archipelago/gpui-release-notes/issues/3>
 - **GPUI fork map** — <https://gpui-archipelago.github.io/map/>
 - **API surface changes for `gpui-unofficial`** — <https://gpui-archipelago.github.io/map/#/changes?p=gpui-unofficial>
-- **What this project changes on top of Zed** — <@REPOSITORY@/blob/main/docs/upstream-patches.md>
+- **What this project changes on top of upstream gpui** — <@REPOSITORY@/blob/main/docs/upstream-patches.md>
 
 ## The archipelago
 
@@ -69,13 +71,13 @@ a different part of the problem:
 
 ## Provenance and licence
 
-Derived from Zed's GPUI and published as `@CRATE@` under `@LICENSE@`.
+Derived from gpui and published as `@CRATE@` under `@LICENSE@`.
 This is an unofficial project, not affiliated with or maintained by Zed
 Industries. For issues with the upstream crate, see the
-[Zed repository](https://github.com/zed-industries/zed).
+[gpui repository](https://github.com/zed-industries/gpui).
 
     source:          @REPOSITORY@
-    upstream:        https://github.com/zed-industries/zed
+    upstream:        https://github.com/zed-industries/gpui
     upstream tag:    @ZED_TAG@
     upstream commit: @ZED_COMMIT@
     crate:           @CRATE@

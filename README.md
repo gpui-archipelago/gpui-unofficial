@@ -3,76 +3,72 @@
 [![gpui-unofficial](https://img.shields.io/crates/v/gpui-unofficial.svg?label=gpui-unofficial)](https://crates.io/crates/gpui-unofficial)
 [![gpui-platform-gpui-unofficial](https://img.shields.io/crates/v/gpui-platform-gpui-unofficial.svg?label=gpui-platform-gpui-unofficial)](https://crates.io/crates/gpui-platform-gpui-unofficial)
 
-[![gpui-wgpu-gpui-unofficial](https://img.shields.io/crates/v/gpui-wgpu-gpui-unofficial.svg?label=gpui-wgpu-gpui-unofficial)](https://crates.io/crates/gpui-wgpu-gpui-unofficial)
-[![gpui-macos-gpui-unofficial](https://img.shields.io/crates/v/gpui-macos-gpui-unofficial.svg?label=gpui-macos-gpui-unofficial)](https://crates.io/crates/gpui-macos-gpui-unofficial)
-[![gpui-ios-gpui-unofficial](https://img.shields.io/crates/v/gpui-ios-gpui-unofficial.svg?label=gpui-ios-gpui-unofficial)](https://crates.io/crates/gpui-ios-gpui-unofficial)
-[![gpui-linux-gpui-unofficial](https://img.shields.io/crates/v/gpui-linux-gpui-unofficial.svg?label=gpui-linux-gpui-unofficial)](https://crates.io/crates/gpui-linux-gpui-unofficial)
-[![gpui-windows-gpui-unofficial](https://img.shields.io/crates/v/gpui-windows-gpui-unofficial.svg?label=gpui-windows-gpui-unofficial)](https://crates.io/crates/gpui-windows-gpui-unofficial)
-[![gpui-web-gpui-unofficial](https://img.shields.io/crates/v/gpui-web-gpui-unofficial.svg?label=gpui-web-gpui-unofficial)](https://crates.io/crates/gpui-web-gpui-unofficial)
+[![gpui-platform-apple-gpui-unofficial](https://img.shields.io/crates/v/gpui-platform-apple-gpui-unofficial.svg?label=gpui-platform-apple-gpui-unofficial)](https://crates.io/crates/gpui-platform-apple-gpui-unofficial)
+[![gpui-platform-ios-gpui-unofficial](https://img.shields.io/crates/v/gpui-platform-ios-gpui-unofficial.svg?label=gpui-platform-ios-gpui-unofficial)](https://crates.io/crates/gpui-platform-ios-gpui-unofficial)
+[![gpui-platform-linux-gpui-unofficial](https://img.shields.io/crates/v/gpui-platform-linux-gpui-unofficial.svg?label=gpui-platform-linux-gpui-unofficial)](https://crates.io/crates/gpui-platform-linux-gpui-unofficial)
+[![gpui-platform-macos-gpui-unofficial](https://img.shields.io/crates/v/gpui-platform-macos-gpui-unofficial.svg?label=gpui-platform-macos-gpui-unofficial)](https://crates.io/crates/gpui-platform-macos-gpui-unofficial)
+[![gpui-platform-web-gpui-unofficial](https://img.shields.io/crates/v/gpui-platform-web-gpui-unofficial.svg?label=gpui-platform-web-gpui-unofficial)](https://crates.io/crates/gpui-platform-web-gpui-unofficial)
+[![gpui-platform-windows-gpui-unofficial](https://img.shields.io/crates/v/gpui-platform-windows-gpui-unofficial.svg?label=gpui-platform-windows-gpui-unofficial)](https://crates.io/crates/gpui-platform-windows-gpui-unofficial)
+
+[![gpui-renderer-wgpu-gpui-unofficial](https://img.shields.io/crates/v/gpui-renderer-wgpu-gpui-unofficial.svg?label=gpui-renderer-wgpu-gpui-unofficial)](https://crates.io/crates/gpui-renderer-wgpu-gpui-unofficial)
+[![gpui-renderer-d3d11-gpui-unofficial](https://img.shields.io/crates/v/gpui-renderer-d3d11-gpui-unofficial.svg?label=gpui-renderer-d3d11-gpui-unofficial)](https://crates.io/crates/gpui-renderer-d3d11-gpui-unofficial)
 
 [![gpui-macros-gpui-unofficial](https://img.shields.io/crates/v/gpui-macros-gpui-unofficial.svg?label=gpui-macros-gpui-unofficial)](https://crates.io/crates/gpui-macros-gpui-unofficial)
-[![media-gpui-unofficial](https://img.shields.io/crates/v/media-gpui-unofficial.svg?label=media-gpui-unofficial)](https://crates.io/crates/media-gpui-unofficial)
-[![reqwest-client-gpui-unofficial](https://img.shields.io/crates/v/reqwest-client-gpui-unofficial.svg?label=reqwest-client-gpui-unofficial)](https://crates.io/crates/reqwest-client-gpui-unofficial)
-[![http-client-tls-gpui-unofficial](https://img.shields.io/crates/v/http-client-tls-gpui-unofficial.svg?label=http-client-tls-gpui-unofficial)](https://crates.io/crates/http-client-tls-gpui-unofficial)
+[![bench-metrics-gpui-unofficial](https://img.shields.io/crates/v/bench-metrics-gpui-unofficial.svg?label=bench-metrics-gpui-unofficial)](https://crates.io/crates/bench-metrics-gpui-unofficial)
 [![http-client-gpui-unofficial](https://img.shields.io/crates/v/http-client-gpui-unofficial.svg?label=http-client-gpui-unofficial)](https://crates.io/crates/http-client-gpui-unofficial)
-[![sum-tree-gpui-unofficial](https://img.shields.io/crates/v/sum-tree-gpui-unofficial.svg?label=sum-tree-gpui-unofficial)](https://crates.io/crates/sum-tree-gpui-unofficial)
-[![scheduler-gpui-unofficial](https://img.shields.io/crates/v/scheduler-gpui-unofficial.svg?label=scheduler-gpui-unofficial)](https://crates.io/crates/scheduler-gpui-unofficial)
-
-[![ztracing-gpui-unofficial](https://img.shields.io/crates/v/ztracing-gpui-unofficial.svg?label=ztracing-gpui-unofficial)](https://crates.io/crates/ztracing-gpui-unofficial)
-[![ztracing-macro-gpui-unofficial](https://img.shields.io/crates/v/ztracing-macro-gpui-unofficial.svg?label=ztracing-macro-gpui-unofficial)](https://crates.io/crates/ztracing-macro-gpui-unofficial)
-[![zlog-gpui-unofficial](https://img.shields.io/crates/v/zlog-gpui-unofficial.svg?label=zlog-gpui-unofficial)](https://crates.io/crates/zlog-gpui-unofficial)
-[![util-gpui-unofficial](https://img.shields.io/crates/v/util-gpui-unofficial.svg?label=util-gpui-unofficial)](https://crates.io/crates/util-gpui-unofficial)
-[![util-macros-gpui-unofficial](https://img.shields.io/crates/v/util-macros-gpui-unofficial.svg?label=util-macros-gpui-unofficial)](https://crates.io/crates/util-macros-gpui-unofficial)
-[![perf-gpui-unofficial](https://img.shields.io/crates/v/perf-gpui-unofficial.svg?label=perf-gpui-unofficial)](https://crates.io/crates/perf-gpui-unofficial)
 [![refineable-gpui-unofficial](https://img.shields.io/crates/v/refineable-gpui-unofficial.svg?label=refineable-gpui-unofficial)](https://crates.io/crates/refineable-gpui-unofficial)
 [![derive-refineable-gpui-unofficial](https://img.shields.io/crates/v/derive-refineable-gpui-unofficial.svg?label=derive-refineable-gpui-unofficial)](https://crates.io/crates/derive-refineable-gpui-unofficial)
-[![collections-gpui-unofficial](https://img.shields.io/crates/v/collections-gpui-unofficial.svg?label=collections-gpui-unofficial)](https://crates.io/crates/collections-gpui-unofficial)
+[![gpui-scheduler-gpui-unofficial](https://img.shields.io/crates/v/gpui-scheduler-gpui-unofficial.svg?label=gpui-scheduler-gpui-unofficial)](https://crates.io/crates/gpui-scheduler-gpui-unofficial)
 [![gpui-shared-string-gpui-unofficial](https://img.shields.io/crates/v/gpui-shared-string-gpui-unofficial.svg?label=gpui-shared-string-gpui-unofficial)](https://crates.io/crates/gpui-shared-string-gpui-unofficial)
+[![sum-tree-gpui-unofficial](https://img.shields.io/crates/v/sum-tree-gpui-unofficial.svg?label=sum-tree-gpui-unofficial)](https://crates.io/crates/sum-tree-gpui-unofficial)
 [![gpui-util-gpui-unofficial](https://img.shields.io/crates/v/gpui-util-gpui-unofficial.svg?label=gpui-util-gpui-unofficial)](https://crates.io/crates/gpui-util-gpui-unofficial)
 
-Fully automated standalones release of [gpui](https://github.com/zed-industries/zed/tree/main/crates/gpui) on each new Zed release tag.
+Fully automated standalone release of [gpui](https://github.com/zed-industries/gpui), tracking its `v0.3.x` release tags.
 
 ## Usage
 
 ```toml
 [dependencies]
-gpui-unofficial = "1.27"   # pick the version matching the Zed release you want
-gpui_platform = { package = "gpui-platform-gpui-unofficial", version = "1.27.0" }
+gpui-unofficial = "2.3"   # gpui v0.3.x
+# Optional, if you use the platform facade directly:
+gpui_platform = { package = "gpui-platform-gpui-unofficial", version = "2.3.0" }
 ```
 
-Versions mirror Zed's release tags: Zed `v1.27.0` publishes as `gpui-unofficial`
-version `1.27.0`. 
+Versions are derived from upstream gpui's release tags with the major offset by
+two: gpui `v0.3.0` publishes as `gpui-unofficial` `2.3.0`, `v0.4.1` as `2.4.1`.
+The offset keeps the new line strictly ahead of the old Zed-based `1.x`
+releases, so `2.3.0` is a forward update rather than a downgrade.
 
-Because the version is taken verbatim from Zed's semver, there is currently no
-way to publish a fix for an already-released version without a version suffix —
-a known limitation.
+Because the version is derived from gpui's semver with a fixed major offset,
+there is currently no way to publish a fix for an already-released version
+without a version suffix — a known limitation.
 
 ## Crates
 
 | Crate | Description |
 |-------|-------------|
-| `gpui-unofficial` | Main framework |
-| `gpui-macros-gpui-unofficial` | Derive macros |
-| `gpui-platform-gpui-unofficial` | Platform abstraction |
-| `gpui-macos-gpui-unofficial` | macOS backend |
-| `gpui-ios-gpui-unofficial` | iOS backend |
-| `gpui-linux-gpui-unofficial` | Linux backend |
-| `gpui-windows-gpui-unofficial` | Windows backend |
-| `gpui-web-gpui-unofficial` | Web/WASM backend |
+| `gpui-unofficial` | Main framework (library target stays `gpui`) |
+| `gpui-platform-gpui-unofficial` | Platform facade |
+| `gpui-platform-apple-gpui-unofficial` | Shared Apple backend |
+| `gpui-platform-macos-gpui-unofficial` | macOS backend |
+| `gpui-platform-ios-gpui-unofficial` | iOS backend |
+| `gpui-platform-linux-gpui-unofficial` | Linux backend |
+| `gpui-platform-windows-gpui-unofficial` | Windows backend |
+| `gpui-platform-web-gpui-unofficial` | Web/WASM backend |
+| `gpui-renderer-wgpu-gpui-unofficial` | wgpu renderer |
+| `gpui-renderer-d3d11-gpui-unofficial` | Direct3D 11 renderer |
 
-Plus supporting crates: `collections-gpui-unofficial`, `scheduler-gpui-unofficial`, `refineable-gpui-unofficial`, etc.
-
-zed 1.26 introduced the iOS backend (`gpui_ios`), published as
-`gpui-ios-gpui-unofficial` and selected through `gpui_platform`. The crate
-compiles to the iOS implementation only when targeting iOS; elsewhere it is a
-small platform-neutral library, which is what lets the platform facade forward
-`runtime_shaders` to it without pulling UIKit into a macOS or Linux build.
+Plus supporting crates: `gpui-macros-gpui-unofficial`,
+`bench-metrics-gpui-unofficial`, `http-client-gpui-unofficial`,
+`refineable-gpui-unofficial`, `derive-refineable-gpui-unofficial`,
+`gpui-scheduler-gpui-unofficial`, `gpui-shared-string-gpui-unofficial`,
+`sum-tree-gpui-unofficial`, `gpui-util-gpui-unofficial`.
 
 ## How It Works
 
-1. GitHub Actions checks for new Zed releases every 6 hours
-2. Transforms the crates (renaming packages, updating dependencies)
-3. Opens a PR, and on merge publishes to crates.io
+1. GitHub Actions checks for new gpui tags every 6 hours
+2. Transforms the crates (renaming packages, rewriting path deps to version deps)
+3. Publishes to crates.io and creates a matching GitHub release
 
 ## Investigating a failed release
 
@@ -127,21 +123,21 @@ Typical cost is **$0.007-$0.03 per run** on `deepseek-flash`
 
 ## License
 
-All gpui code is from [Zed](https://github.com/zed-industries/zed) and licensed under Apache-2.0.
+All gpui code is from [Zed Industries' gpui](https://github.com/zed-industries/gpui) and licensed under Apache-2.0.
 
 This is an unofficial project not affiliated with Zed Industries. For official gpui, see [gpui.rs](https://gpui.rs).
 
 ## Development
 
 ```bash
-# Transform a zed release
-cargo xtask transform --zed-tag v0.230.1
+# Transform a gpui release
+cargo xtask transform --gpui-tag v0.3.0
 
-# Use a local zed checkout
-cargo xtask transform --zed-tag v0.230.1 --zed-path ../zed
+# Use a local gpui checkout
+cargo xtask transform --gpui-tag v0.3.0 --gpui-path ../gpui
 
 # Path dependencies for local testing
-cargo xtask transform --zed-tag v0.230.1 --zed-path ../zed --local
+cargo xtask transform --gpui-tag v0.3.0 --gpui-path ../gpui --local
 
 # Build
 cd crates/gpui-unofficial && cargo build

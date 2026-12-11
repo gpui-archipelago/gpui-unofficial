@@ -14,7 +14,7 @@ if [ -z "${REPO_ROOT:-}" ]; then
 fi
 
 REPO="${CI_FIX_REPO:-gpui-archipelago/gpui-unofficial}"
-WORKFLOW_NAME="${CI_FIX_WORKFLOW:-Sync Zed Releases}"
+WORKFLOW_NAME="${CI_FIX_WORKFLOW:-Sync GPUI Releases}"
 CACHE_DIR="${CI_FIX_CACHE:-$REPO_ROOT/target/ci-fix}"
 
 if [ -t 1 ]; then
@@ -83,10 +83,10 @@ raw_crate_name() {
 host_supported() {
   local raw="$1"
   case "$raw" in
-    gpui_apple|gpui_macos|gpui_ios) [ "$(uname -s)" = "Darwin" ] ;;
-    gpui_linux) [ "$(uname -s)" = "Linux" ] ;;
-    gpui_windows) case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) return 0 ;; *) return 1 ;; esac ;;
-    gpui_web) return 1 ;;
+    gpui_platform_apple|gpui_platform_macos|gpui_platform_ios) [ "$(uname -s)" = "Darwin" ] ;;
+    gpui_platform_linux) [ "$(uname -s)" = "Linux" ] ;;
+    gpui_platform_windows|gpui_renderer_d3d11) case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) return 0 ;; *) return 1 ;; esac ;;
+    gpui_platform_web) return 1 ;;
     *) return 0 ;;
   esac
 }
@@ -94,7 +94,7 @@ host_supported() {
 # crate_features <raw-crate-name> -> comma-separated feature list (may be empty)
 crate_features() {
   local raw="$1"
-  if [ "$(uname -s)" = "Linux" ] && { [ "$raw" = "gpui" ] || [ "$raw" = "gpui_linux" ]; }; then
+  if [ "$(uname -s)" = "Linux" ] && { [ "$raw" = "gpui" ] || [ "$raw" = "gpui_platform" ] || [ "$raw" = "gpui_platform_linux" ]; }; then
     printf 'wayland,x11'
   fi
 }
@@ -110,32 +110,34 @@ cargo_env() {
   mkdir -p "$CARGO_TARGET_DIR"
 }
 
-# ensure_zed <tag> -> prints the path to a zed checkout at that tag.
+# ensure_zed <tag> -> prints the path to a gpui checkout at that tag.
 #
-# Reuses a shallow clone under target/ci-fix/zed/<tag> so repeated runs do not
-# re-download zed. Set CI_FIX_ZED_PATH to use an existing checkout instead.
+# Reuses a shallow clone under target/ci-fix/gpui/<tag> so repeated runs do not
+# re-download gpui. Set CI_FIX_GPUI_PATH (or the legacy CI_FIX_ZED_PATH) to use
+# an existing checkout instead.
 ensure_zed() {
   local tag="$1"
-  if [ -n "${CI_FIX_ZED_PATH:-}" ]; then
-    [ -d "$CI_FIX_ZED_PATH/.git" ] || die "CI_FIX_ZED_PATH is not a git checkout: $CI_FIX_ZED_PATH"
-    printf '%s' "$CI_FIX_ZED_PATH"
+  local existing="${CI_FIX_GPUI_PATH:-${CI_FIX_ZED_PATH:-}}"
+  if [ -n "$existing" ]; then
+    [ -d "$existing/.git" ] || die "CI_FIX_GPUI_PATH is not a git checkout: $existing"
+    printf '%s' "$existing"
     return
   fi
 
-  local dest="$CACHE_DIR/zed/$tag"
+  local dest="$CACHE_DIR/gpui/$tag"
   if [ -d "$dest/.git" ]; then
     if git -C "$dest" rev-parse --verify HEAD >/dev/null 2>&1; then
       printf '%s' "$dest"
       return
     fi
-    warn "incomplete zed checkout at $dest; re-cloning" >&2
+    warn "incomplete gpui checkout at $dest; re-cloning" >&2
     rm -rf "$dest"
   fi
 
   mkdir -p "$(dirname "$dest")"
-  info "Cloning zed $tag into $dest (depth 1)..." >&2
+  info "Cloning gpui $tag into $dest (depth 1)..." >&2
   git clone --quiet --depth=1 --branch "$tag" \
-    https://github.com/zed-industries/zed.git "$dest" >&2
+    https://github.com/zed-industries/gpui.git "$dest" >&2
   printf '%s' "$dest"
 }
 

@@ -18,13 +18,13 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Commands {
-    /// Transform zed's gpui crates for standalone publishing
+    /// Transform gpui's crates for standalone publishing
     Transform {
-        /// Zed git tag to transform (e.g., v0.185.0)
-        #[arg(long)]
+        /// gpui git tag to transform (e.g., v0.3.0)
+        #[arg(long, visible_alias = "gpui-tag")]
         zed_tag: String,
-        /// Path to local zed repo (optional, will clone if not provided)
-        #[arg(long)]
+        /// Path to a local gpui checkout (optional, will clone if not provided)
+        #[arg(long, visible_alias = "gpui-path")]
         zed_path: Option<String>,
         /// Output directory for transformed crates (default: ./crates)
         #[arg(long, default_value = "crates")]

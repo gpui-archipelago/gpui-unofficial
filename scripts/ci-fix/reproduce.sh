@@ -22,7 +22,7 @@ usage() {
 Usage: reproduce.sh --tag TAG [options]
        reproduce.sh --run ID [options]
 
-  --tag TAG             Zed tag to transform (e.g. v1.25.2)
+  --tag TAG             gpui tag to transform (e.g. v0.3.0)
   --run ID              Reuse the tag recorded by collect.sh for this run
   --target NAME         Crate to check (raw name or *-gpui-unofficial);
                         repeatable. Defaults to the first failed crate in the
@@ -31,7 +31,7 @@ Usage: reproduce.sh --tag TAG [options]
   --isolated            Also run `xtask test-isolated` for each target
   --examples            Also build gpui's examples (slow; implies a real build)
   --skip-transform      Reuse the existing crates/ tree
-  --zed-path PATH       Use an existing zed checkout at TAG
+  --gpui-path PATH      Use an existing gpui checkout at TAG (alias: --zed-path)
   --release             Build xtask in release mode (CI parity; slower)
   --dry-run             Print the commands without running them
   -h, --help            Show this help
@@ -62,7 +62,7 @@ while [ $# -gt 0 ]; do
     --isolated) ISOLATED=1; shift ;;
     --examples) EXAMPLES=1; shift ;;
     --skip-transform) SKIP_TRANSFORM=1; shift ;;
-    --zed-path) ZED_PATH_ARG="${2:?--zed-path needs a value}"; shift 2 ;;
+    --zed-path|--gpui-path) ZED_PATH_ARG="${2:?$1 needs a value}"; shift 2 ;;
     --release) RELEASE=1; shift ;;
     --dry-run) DRY_RUN=1; shift ;;
     -h|--help) usage; exit 0 ;;
@@ -75,25 +75,25 @@ require_cmd cargo git jq
 if [ -z "$TAG" ] && [ -n "$RUN" ]; then
   meta="$CACHE_DIR/$RUN/meta.json"
   if [ -f "$meta" ]; then
-    TAG="$(jq -r '.zed_tag // empty' "$meta" 2>/dev/null || true)"
+    TAG="$(jq -r '.gpui_tag // .zed_tag // empty' "$meta" 2>/dev/null || true)"
   fi
   if [ -z "$TAG" ] || [ "$TAG" = "unknown" ]; then
-    die "no zed tag recorded for run $RUN; run scripts/ci-fix/collect.sh --run $RUN first, or pass --tag"
+    die "no gpui tag recorded for run $RUN; run scripts/ci-fix/collect.sh --run $RUN first, or pass --tag"
   fi
 fi
 
 [ -n "$TAG" ] || die "pass --tag TAG or --run ID (--help for details)"
 
 if [ -n "$ZED_PATH_ARG" ]; then
-  export CI_FIX_ZED_PATH="$ZED_PATH_ARG"
+  export CI_FIX_GPUI_PATH="$ZED_PATH_ARG"
 fi
 
 cargo_env
 
-# Resolve the zed checkout. In dry-run mode, do not download anything.
-if [ "$DRY_RUN" -eq 1 ] && [ -z "${CI_FIX_ZED_PATH:-}" ] && [ ! -d "$CACHE_DIR/zed/$TAG/.git" ]; then
-  ZED="$CACHE_DIR/zed/$TAG"
-  info "dry-run: would clone zed $TAG into $ZED"
+# Resolve the gpui checkout. In dry-run mode, do not download anything.
+if [ "$DRY_RUN" -eq 1 ] && [ -z "${CI_FIX_GPUI_PATH:-}" ] && [ ! -d "$CACHE_DIR/gpui/$TAG/.git" ]; then
+  ZED="$CACHE_DIR/gpui/$TAG"
+  info "dry-run: would clone gpui $TAG into $ZED"
 else
   ZED="$(ensure_zed "$TAG")"
 fi
@@ -117,11 +117,11 @@ run_cmd() {
 # ---------------------------------------------------------------------------
 
 if [ "$SKIP_TRANSFORM" -eq 0 ]; then
-  info "Transforming zed $TAG (local path dependencies)..."
+  info "Transforming gpui $TAG (local path dependencies)..."
   if [ "$DRY_RUN" -eq 1 ]; then
-    printf '+ %s transform --zed-tag %s --zed-path %s --local --output crates\n' "${XTASK[*]}" "$TAG" "$ZED"
+    printf '+ %s transform --gpui-tag %s --gpui-path %s --local --output crates\n' "${XTASK[*]}" "$TAG" "$ZED"
   else
-    "${XTASK[@]}" transform --zed-tag "$TAG" --zed-path "$ZED" --local --output crates
+    "${XTASK[@]}" transform --gpui-tag "$TAG" --gpui-path "$ZED" --local --output crates
   fi
 else
   info "Skipping transform (--skip-transform)"

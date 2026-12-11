@@ -29,7 +29,7 @@ pub fn write_readmes(
     zed_commit: &str,
     crates: &[&str],
 ) -> Result<()> {
-    let version = zed_tag.strip_prefix('v').unwrap_or(zed_tag);
+    let version = crate::transform::unofficial_version(zed_tag);
     let mut written = 0usize;
 
     for crate_path in crates {
@@ -55,7 +55,7 @@ pub fn write_readmes(
         let rendered = render_crate_readme(
             &pkg_name,
             original_name,
-            version,
+            &version,
             zed_tag,
             zed_commit,
             &original_path,

@@ -181,11 +181,11 @@ fn patch_readme_for_publish(crate_dir: &Path, original_name: &str) {
     let readme_path = crate_dir.join("README.md");
     let original_name_kebab = original_name.replace('_', "-");
     let notice = format!(
-        "> **Note:** This is an unofficial release of Zed's \
-         [{original_name}](https://github.com/zed-industries/zed/tree/main/crates/{original_name}) crate, \
+        "> **Note:** This is an unofficial release of gpui's \
+         [{original_name}](https://github.com/zed-industries/gpui/tree/main/crates/{original_name}) crate, \
          published to crates.io by [gpui-unofficial](https://github.com/gpui-archipelago/gpui-unofficial). \
          It is not maintained by the Zed team. For issues with the crate itself, see the \
-         [Zed repository](https://github.com/zed-industries/zed).\n\n"
+         [gpui repository](https://github.com/zed-industries/gpui).\n\n"
     );
 
     let content = fs::read_to_string(&readme_path).unwrap_or_default();

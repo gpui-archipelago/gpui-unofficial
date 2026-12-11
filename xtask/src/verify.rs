@@ -2,7 +2,8 @@ use anyhow::Result;
 use std::process::Command;
 
 use crate::transform::{
-    crate_exists_at_tag, crate_name_from_path, unofficial_name, CRATE_PUBLISH_ORDER,
+    crate_exists_at_tag, crate_name_from_path, unofficial_name, unofficial_version,
+    CRATE_PUBLISH_ORDER,
 };
 
 // ---------------------------------------------------------------------------
@@ -119,13 +120,13 @@ impl ReleaseChecker for LiveChecker {
 
     fn crate_version_published(&self, name: &str, version: &str) -> bool {
         let url = format!("https://crates.io/api/v1/crates/{name}/{version}");
-        
+
         // Retry up to 3 times with backoff
         for attempt in 0..3 {
             if attempt > 0 {
                 std::thread::sleep(std::time::Duration::from_secs(5 * attempt as u64));
             }
-            
+
             match reqwest::blocking::Client::builder()
                 .timeout(std::time::Duration::from_secs(10))
                 .user_agent("gpui-unofficial-verify/0.1")
@@ -175,14 +176,20 @@ pub fn build_report(
 ) -> VerifyReport {
     let repo_url = format!("https://github.com/{repo}");
 
-    let release_branch_exists = checker.release_branch_exists(&repo_url, version);
-    let github_release_exists = checker.github_release_exists(repo, version);
+    // `version` is the upstream gpui tag (e.g. `v0.3.0`). Everything published
+    // under gpui-unofficial uses the offset version (`2.3.0`), while crate
+    // gating still keys off the upstream tag.
+    let unofficial = unofficial_version(version);
+    let published_tag = format!("v{unofficial}");
 
-    let bare_version = version.trim_start_matches('v');
+    let release_branch_exists = checker.release_branch_exists(&repo_url, &unofficial);
+    let github_release_exists = checker.github_release_exists(repo, &published_tag);
+
+    let bare_version = unofficial.as_str();
 
     let crates_published = CRATE_PUBLISH_ORDER
         .iter()
-        // A release can only contain the crates zed shipped at that tag. Asking
+        // A release can only contain the crates gpui shipped at that tag. Asking
         // crates.io for the rest would mark the release permanently incomplete
         // and make the sync workflow re-run it every six hours forever.
         .filter(|crate_entry| crate_exists_at_tag(crate_name_from_path(crate_entry), version))
@@ -311,7 +318,7 @@ mod tests {
     // --- Helpers ------------------------------------------------------------
 
     fn run_report(checker: &dyn ReleaseChecker) -> VerifyReport {
-        build_report("v1.8.2", "gpui-archipelago/gpui-unofficial", None, false, checker)
+        build_report("v0.3.0", "gpui-archipelago/gpui-unofficial", None, false, checker)
     }
 
     // --- Tests --------------------------------------------------------------
@@ -368,20 +375,20 @@ mod tests {
     }
 
     #[test]
-    fn version_stripped_of_v_prefix_for_crates() {
+    fn upstream_tag_maps_to_offset_published_version() {
         let checker = FakeChecker::all_published();
-        let report = build_report("v1.8.2", "gpui-archipelago/gpui-unofficial", None, false, &checker);
+        let report = build_report("v0.3.0", "gpui-archipelago/gpui-unofficial", None, false, &checker);
         for c in &report.crates_published {
-            assert_eq!(c.version, "1.8.2", "crate {} has wrong version string", c.name);
+            assert_eq!(c.version, "2.3.0", "crate {} has wrong version string", c.name);
         }
     }
 
     #[test]
     fn bare_version_also_works() {
         let checker = FakeChecker::all_published();
-        let report = build_report("1.8.2", "gpui-archipelago/gpui-unofficial", None, false, &checker);
+        let report = build_report("0.3.0", "gpui-archipelago/gpui-unofficial", None, false, &checker);
         for c in &report.crates_published {
-            assert_eq!(c.version, "1.8.2");
+            assert_eq!(c.version, "2.3.0");
         }
     }
 
@@ -391,7 +398,7 @@ mod tests {
         let overrides = vec![
             ("gpui-unofficial".to_string(), "1.7.2".to_string()),
         ];
-        let report = build_report("v1.8.2", "gpui-archipelago/gpui-unofficial", Some(&overrides), false, &checker);
+        let report = build_report("v0.3.0", "gpui-archipelago/gpui-unofficial", Some(&overrides), false, &checker);
 
         let gpui = report
             .crates_published
@@ -405,7 +412,7 @@ mod tests {
             .iter()
             .find(|c| c.name != "gpui-unofficial")
             .expect("at least one other crate");
-        assert_eq!(other.version, "1.8.2");
+        assert_eq!(other.version, "2.3.0");
     }
 
     #[test]

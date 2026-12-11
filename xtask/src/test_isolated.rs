@@ -125,10 +125,12 @@ fn canonicalize_no_verbatim(path: &Path) -> std::io::Result<PathBuf> {
 
 fn is_supported_on_current_host(raw_name: &str) -> bool {
     match raw_name {
-        "gpui_apple" | "gpui_macos" | "gpui_ios" => cfg!(target_os = "macos"),
-        "gpui_linux" => cfg!(target_os = "linux"),
-        "gpui_windows" => cfg!(target_os = "windows"),
-        "gpui_web" => false, // web target requires wasm32-unknown-unknown
+        "gpui_platform_apple" | "gpui_platform_macos" | "gpui_platform_ios" => {
+            cfg!(target_os = "macos")
+        }
+        "gpui_platform_linux" => cfg!(target_os = "linux"),
+        "gpui_platform_windows" | "gpui_renderer_d3d11" => cfg!(target_os = "windows"),
+        "gpui_platform_web" => false, // web target requires wasm32-unknown-unknown
         _ => true,
     }
 }

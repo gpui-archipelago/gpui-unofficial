@@ -1,12 +1,12 @@
-name: Sync Zed Releases
+name: Sync GPUI Releases
 
 on:
   schedule:
     - cron: '0 1,7,13,19 * * *'  # Every 6 hours
   workflow_dispatch:
     inputs:
-      zed_tag:
-        description: 'Specific zed tag to sync (e.g., v0.231.2)'
+      gpui_tag:
+        description: 'Specific gpui tag to sync (e.g., v0.3.0)'
         required: false
         type: string
 
@@ -22,28 +22,42 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       new_release: ${{ steps.check.outputs.new_release }}
-      zed_tag: ${{ steps.check.outputs.zed_tag }}
+      gpui_tag: ${{ steps.check.outputs.gpui_tag }}
       version: ${{ steps.check.outputs.version }}
     steps:
       - uses: actions/checkout@v4
 
-      - name: Check for new zed release
+      - name: Check for new gpui release
         id: check
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          if [ -n "${{ inputs.zed_tag }}" ]; then
-            echo "Using manual tag: ${{ inputs.zed_tag }}"
-            TAG="${{ inputs.zed_tag }}"
+          if [ -n "${{ inputs.gpui_tag }}" ]; then
+            echo "Using manual tag: ${{ inputs.gpui_tag }}"
+            TAG="${{ inputs.gpui_tag }}"
+            BARE="${TAG#v}"
+            VERSION="$(( ${BARE%%.*} + 2 )).${BARE#*.}"
             echo "new_release=true" >> $GITHUB_OUTPUT
-            echo "zed_tag=$TAG" >> $GITHUB_OUTPUT
-            echo "version=${TAG#v}" >> $GITHUB_OUTPUT
+            echo "gpui_tag=$TAG" >> $GITHUB_OUTPUT
+            echo "version=$VERSION" >> $GITHUB_OUTPUT
             exit 0
           fi
 
-          # Get latest zed release
-          LATEST_TAG=$(gh release view --repo zed-industries/zed --json tagName -q '.tagName')
-          echo "Latest zed tag: $LATEST_TAG"
+          # zed-industries/gpui publishes git tags but no GitHub releases, so
+          # pick the highest stable vX.Y.Z tag instead of using `gh release`.
+          LATEST_TAG=$(
+            git ls-remote --tags --refs https://github.com/zed-industries/gpui.git \
+              | awk '{print $2}' \
+              | sed 's#refs/tags/##' \
+              | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' \
+              | sort -V \
+              | tail -1
+          )
+          if [ -z "$LATEST_TAG" ]; then
+            echo "Could not find a stable gpui tag" >&2
+            exit 1
+          fi
+          echo "Latest gpui tag: $LATEST_TAG"
 
           # Check if we already have this release branch
           if cargo xtask verify --tag "$LATEST_TAG"; then
@@ -53,9 +67,11 @@ jobs:
           fi
 
           echo "New release found: $LATEST_TAG"
+          BARE="${LATEST_TAG#v}"
+          VERSION="$(( ${BARE%%.*} + 2 )).${BARE#*.}"
           echo "new_release=true" >> $GITHUB_OUTPUT
-          echo "zed_tag=$LATEST_TAG" >> $GITHUB_OUTPUT
-          echo "version=${LATEST_TAG#v}" >> $GITHUB_OUTPUT
+          echo "gpui_tag=$LATEST_TAG" >> $GITHUB_OUTPUT
+          echo "version=$VERSION" >> $GITHUB_OUTPUT
 
   # Each check job transforms with --local (path deps) independently
   # This avoids the chicken-and-egg problem of version deps not being published yet
@@ -87,10 +103,10 @@ jobs:
             libfontconfig1-dev \
             pkg-config
 
-      - name: Clone zed
+      - name: Clone gpui
         run: |
-          git clone --depth=1 --branch ${{ needs.check-release.outputs.zed_tag }} \
-            https://github.com/zed-industries/zed.git /tmp/zed
+          git clone --depth=1 --branch ${{ needs.check-release.outputs.gpui_tag }} \
+            https://github.com/zed-industries/gpui.git /tmp/gpui
 
       - name: Build xtask
         run: cargo build -p xtask --release
@@ -98,8 +114,8 @@ jobs:
       - name: Transform crates (local deps)
         run: |
           cargo run -p xtask --release -- transform \
-            --zed-tag ${{ needs.check-release.outputs.zed_tag }} \
-            --zed-path /tmp/zed \
+            --gpui-tag ${{ needs.check-release.outputs.gpui_tag }} \
+            --gpui-path /tmp/gpui \
             --local
 
       - name: Cargo check
@@ -124,10 +140,10 @@ jobs:
       - name: Cache cargo
         uses: Swatinem/rust-cache@v2
 
-      - name: Clone zed
+      - name: Clone gpui
         run: |
-          git clone --depth=1 --branch ${{ needs.check-release.outputs.zed_tag }} \
-            https://github.com/zed-industries/zed.git /tmp/zed
+          git clone --depth=1 --branch ${{ needs.check-release.outputs.gpui_tag }} \
+            https://github.com/zed-industries/gpui.git /tmp/gpui
 
       - name: Build xtask
         run: cargo build -p xtask --release
@@ -135,8 +151,8 @@ jobs:
       - name: Transform crates (local deps)
         run: |
           cargo run -p xtask --release -- transform \
-            --zed-tag ${{ needs.check-release.outputs.zed_tag }} \
-            --zed-path /tmp/zed \
+            --gpui-tag ${{ needs.check-release.outputs.gpui_tag }} \
+            --gpui-path /tmp/gpui \
             --local
 
       - name: Cargo check
@@ -161,11 +177,11 @@ jobs:
       - name: Cache cargo
         uses: Swatinem/rust-cache@v2
 
-      - name: Clone zed
+      - name: Clone gpui
         shell: bash
         run: |
-          git clone --depth=1 --branch ${{ needs.check-release.outputs.zed_tag }} \
-            https://github.com/zed-industries/zed.git /tmp/zed
+          git clone --depth=1 --branch ${{ needs.check-release.outputs.gpui_tag }} \
+            https://github.com/zed-industries/gpui.git /tmp/gpui
 
       - name: Build xtask
         run: cargo build -p xtask --release
@@ -174,8 +190,8 @@ jobs:
         shell: bash
         run: |
           cargo run -p xtask --release -- transform \
-            --zed-tag ${{ needs.check-release.outputs.zed_tag }} \
-            --zed-path /tmp/zed \
+            --gpui-tag ${{ needs.check-release.outputs.gpui_tag }} \
+            --gpui-path /tmp/gpui \
             --local
 
       - name: Cargo check
@@ -204,10 +220,10 @@ jobs:
       - name: Cache cargo
         uses: Swatinem/rust-cache@v2
 
-      - name: Clone zed
+      - name: Clone gpui
         run: |
-          git clone --depth=1 --branch ${{ needs.check-release.outputs.zed_tag }} \
-            https://github.com/zed-industries/zed.git /tmp/zed
+          git clone --depth=1 --branch ${{ needs.check-release.outputs.gpui_tag }} \
+            https://github.com/zed-industries/gpui.git /tmp/gpui
 
       - name: Build xtask
         run: cargo build -p xtask --release
@@ -215,13 +231,13 @@ jobs:
       - name: Transform crates (local deps)
         run: |
           cargo run -p xtask --release -- transform \
-            --zed-tag ${{ needs.check-release.outputs.zed_tag }} \
-            --zed-path /tmp/zed \
+            --gpui-tag ${{ needs.check-release.outputs.gpui_tag }} \
+            --gpui-path /tmp/gpui \
             --local
 
       - name: Cargo check (web)
         run: |
-          cd crates/gpui-web-gpui-unofficial
+          cd crates/gpui-platform-web-gpui-unofficial
           cargo -Zbuild-std=std,panic_abort check --target wasm32-unknown-unknown
         env:
           RUSTFLAGS: "-C target-feature=+atomics,+bulk-memory,+mutable-globals"
@@ -253,10 +269,10 @@ jobs:
             libfontconfig1-dev \
             pkg-config
 
-      - name: Clone zed
+      - name: Clone gpui
         run: |
-          git clone --depth=1 --branch ${{ needs.check-release.outputs.zed_tag }} \
-            https://github.com/zed-industries/zed.git /tmp/zed
+          git clone --depth=1 --branch ${{ needs.check-release.outputs.gpui_tag }} \
+            https://github.com/zed-industries/gpui.git /tmp/gpui
 
       - name: Build xtask
         run: cargo build -p xtask --release
@@ -264,8 +280,8 @@ jobs:
       - name: Transform crates (local deps)
         run: |
           cargo run -p xtask --release -- transform \
-            --zed-tag ${{ needs.check-release.outputs.zed_tag }} \
-            --zed-path /tmp/zed \
+            --gpui-tag ${{ needs.check-release.outputs.gpui_tag }} \
+            --gpui-path /tmp/gpui \
             --local
 
       - name: Build examples
@@ -285,10 +301,10 @@ jobs:
       - name: Cache cargo
         uses: Swatinem/rust-cache@v2
 
-      - name: Clone zed
+      - name: Clone gpui
         run: |
-          git clone --depth=1 --branch ${{ needs.check-release.outputs.zed_tag }} \
-            https://github.com/zed-industries/zed.git /tmp/zed
+          git clone --depth=1 --branch ${{ needs.check-release.outputs.gpui_tag }} \
+            https://github.com/zed-industries/gpui.git /tmp/gpui
 
       - name: Build xtask
         run: cargo build -p xtask --release
@@ -296,8 +312,8 @@ jobs:
       - name: Transform crates (local deps)
         run: |
           cargo run -p xtask --release -- transform \
-            --zed-tag ${{ needs.check-release.outputs.zed_tag }} \
-            --zed-path /tmp/zed \
+            --gpui-tag ${{ needs.check-release.outputs.gpui_tag }} \
+            --gpui-path /tmp/gpui \
             --local
 
       - name: Build examples
@@ -320,10 +336,10 @@ jobs:
       - name: Cache cargo
         uses: Swatinem/rust-cache@v2
 
-      - name: Clone zed
+      - name: Clone gpui
         run: |
-          git clone --depth=1 --branch ${{ needs.check-release.outputs.zed_tag }} \
-            https://github.com/zed-industries/zed.git /tmp/zed
+          git clone --depth=1 --branch ${{ needs.check-release.outputs.gpui_tag }} \
+            https://github.com/zed-industries/gpui.git /tmp/gpui
 
       - name: Build xtask
         run: cargo build -p xtask --release
@@ -331,8 +347,8 @@ jobs:
       - name: Transform crates (local deps)
         run: |
           cargo run -p xtask --release -- transform \
-            --zed-tag ${{ needs.check-release.outputs.zed_tag }} \
-            --zed-path /tmp/zed \
+            --gpui-tag ${{ needs.check-release.outputs.gpui_tag }} \
+            --gpui-path /tmp/gpui \
             --local
 
       - name: Build web examples
@@ -391,11 +407,11 @@ jobs:
       - name: Cache cargo
         uses: Swatinem/rust-cache@v2
 
-      - name: Clone zed
+      - name: Clone gpui
         shell: bash
         run: |
-          git clone --depth=1 --branch ${{ needs.check-release.outputs.zed_tag }} \
-            https://github.com/zed-industries/zed.git /tmp/zed
+          git clone --depth=1 --branch ${{ needs.check-release.outputs.gpui_tag }} \
+            https://github.com/zed-industries/gpui.git /tmp/gpui
 
       - name: Build xtask
         run: cargo build -p xtask --release
@@ -404,8 +420,8 @@ jobs:
         shell: bash
         run: |
           cargo run -p xtask --release -- transform \
-            --zed-tag ${{ needs.check-release.outputs.zed_tag }} \
-            --zed-path /tmp/zed \
+            --gpui-tag ${{ needs.check-release.outputs.gpui_tag }} \
+            --gpui-path /tmp/gpui \
             --local
 
       - name: Build examples
@@ -428,10 +444,10 @@ jobs:
       - name: Cache cargo
         uses: Swatinem/rust-cache@v2
 
-      - name: Clone zed
+      - name: Clone gpui
         run: |
-          git clone --depth=1 --branch ${{ needs.check-release.outputs.zed_tag }} \
-            https://github.com/zed-industries/zed.git /tmp/zed
+          git clone --depth=1 --branch ${{ needs.check-release.outputs.gpui_tag }} \
+            https://github.com/zed-industries/gpui.git /tmp/gpui
 
       - name: Build xtask
         run: cargo build -p xtask --release
@@ -439,8 +455,8 @@ jobs:
       - name: Transform crates (version deps for publishing)
         run: |
           cargo run -p xtask --release -- transform \
-            --zed-tag ${{ needs.check-release.outputs.zed_tag }} \
-            --zed-path /tmp/zed
+            --gpui-tag ${{ needs.check-release.outputs.gpui_tag }} \
+            --gpui-path /tmp/gpui
 
       - name: Create orphan release branch
         run: |
@@ -459,7 +475,7 @@ jobs:
           git rm -rf . || true
           cp -r /tmp/transformed-crates crates
           git add crates/
-          git commit -m "Release ${VERSION} from zed ${{ needs.check-release.outputs.zed_tag }}"
+          git commit -m "Release ${VERSION} from gpui ${{ needs.check-release.outputs.gpui_tag }}"
           git push origin "$BRANCH" --force
 
           # Return to main
@@ -471,8 +487,8 @@ jobs:
         run: |
           # Re-transform in current directory (we're back on main)
           cargo run -p xtask --release -- transform \
-            --zed-tag ${{ needs.check-release.outputs.zed_tag }} \
-            --zed-path /tmp/zed
+            --gpui-tag ${{ needs.check-release.outputs.gpui_tag }} \
+            --gpui-path /tmp/gpui
 
           cargo run -p xtask --release -- publish --crates-dir crates
 
@@ -486,7 +502,7 @@ jobs:
           gh release create "v${VERSION}" \
             --target "$BRANCH" \
             --title "gpui-unofficial ${VERSION}" \
-            --notes "Unofficial release of gpui, tracking zed ${{ needs.check-release.outputs.zed_tag }}.
+            --notes "Unofficial release of gpui, tracking gpui ${{ needs.check-release.outputs.gpui_tag }}.
 
           ## Usage
 
@@ -495,7 +511,7 @@ jobs:
           gpui-unofficial = \"${VERSION}\"
           \`\`\`
 
-          See [zed ${{ needs.check-release.outputs.zed_tag }} release notes](https://github.com/zed-industries/zed/releases/tag/${{ needs.check-release.outputs.zed_tag }})."
+          See [gpui ${{ needs.check-release.outputs.gpui_tag }}](https://github.com/zed-industries/gpui/releases/tag/${{ needs.check-release.outputs.gpui_tag }})."
 
       - name: Update generated branch
         run: |
@@ -516,7 +532,7 @@ jobs:
         uses: actions/github-script@v7
         with:
           script: |
-            const tag = '${{ needs.check-release.outputs.zed_tag }}';
+            const tag = '${{ needs.check-release.outputs.gpui_tag }}';
             const runUrl = '${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}';
 
             await github.rest.issues.create({

@@ -104,7 +104,7 @@ def main() -> int:
     lines.append(f"- Branch: `{meta.get('headBranch', 'unknown')}`")
     lines.append(f"- Head SHA: `{meta.get('headSha', 'unknown')}`")
     lines.append(f"- Created: {meta.get('createdAt', 'unknown')}")
-    lines.append(f"- Zed tag: `{args.zed_tag}`")
+    lines.append(f"- gpui tag: `{args.zed_tag}`")
     lines.append("")
 
     lines.append("## Jobs")
