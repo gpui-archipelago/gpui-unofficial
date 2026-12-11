@@ -61,6 +61,7 @@ Kinds used below:
 | CI-1 | pipeline | Build Linux gpui/gpui_linux with `wayland,x11` | The Linux backends are feature-gated | `crate_features` in `scripts/ci-fix`, `sync.yml` | `scripts/ci-fix/verify.sh` |
 | CI-2 | pipeline | Build web with `-Zbuild-std` and atomics flags | gpui_web needs atomics and build-std | `sync.yml` | (CI only) |
 | CI-3 | pipeline | Run examples and isolated packaging on every supported platform | In-monorepo `cargo check` does not catch package-time failures | `sync.yml` | (CI only) |
+| CI-4 | pipeline | Only run `wasm-bindgen` on example modules that contain wasm-bindgen output | Stub examples (e.g. `native_view`) have no bindgen metadata; wasm-bindgen 0.2.130 then aborts with `failed to find intrinsics to enable clone_ref` | `sync.yml` (`Run wasm-bindgen on examples`) | (CI only) |
 
 ---
 
@@ -468,11 +469,31 @@ Every supported platform builds examples and runs `test-isolated` after
 **Why.** A crate can compile in the monorepo and still fail `cargo package`
 because a path, asset, manifest rewrite, or sibling dependency is missing.
 
+### CI-4 — skip stub examples when running `wasm-bindgen`
+
+`build-examples-web` runs `wasm-bindgen` only on example modules that contain
+the `__wasm_bindgen_unstable` custom section. Examples that Zed gates to macOS
+(`native_view`, `native_view_appkit_field`) compile to an `eprintln!` stub
+`main` on other targets and link none of `gpui`, `gpui_web`, or `wasm-bindgen`.
+
+**Why.** wasm-bindgen 0.2.130 runs its externref pass on modules whose
+`target_features` section enables `reference-types`, and that pass
+unconditionally requires the `__externref_table_alloc` export (it builds
+`__wbindgen_object_clone_ref` from it). A module with no wasm-bindgen output
+has no such export, so the CLI aborts with `failed to find intrinsics to
+enable` followed by the missing intrinsic name (`clone_ref`). zed v1.31.0 added
+the two `native_view` examples, which is why every tag from v1.31.0 on failed
+in the web job.
+
+**Remove when.** wasm-bindgen tolerates reference-types modules without any
+bindgen metadata, or Zed stops shipping non-wasm examples. Re-check on every
+zed bump together with CI-2.
+
 ---
 
 ## Known gaps and hazards
 
-- **No dedicated tests** for SRC-4, SRC-5, PUB-1..4, PKG-2..5, or CI-2/3.
+- **No dedicated tests** for SRC-4, SRC-5, PUB-1..4, PKG-2..5, or CI-2/3/4.
   They are covered by platform CI or by full release runs, not unit tests.
   Add a fixture-based test when changing one of them.
 - **Fork-version mappings are split by stage.** Shared mappings (currently
