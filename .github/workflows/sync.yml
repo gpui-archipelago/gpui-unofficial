@@ -357,12 +357,26 @@ jobs:
           mkdir -p target/web-examples
           for example in $(ls examples/*.rs | sed 's/\.rs$//' | sed 's/^examples\///'); do
             wasm_path="target/wasm32-unknown-unknown/debug/examples/$example.wasm"
-            if [ -f "$wasm_path" ]; then
-              wasm-bindgen "$wasm_path" \
-                --target web \
-                --out-dir "target/web-examples/$example" \
-                --out-name "$example"
+            if [ ! -f "$wasm_path" ]; then
+              continue
             fi
+            # Examples that are macOS-only (e.g. native_view) compile to an
+            # `eprintln!` stub on other targets and link none of gpui,
+            # gpui_web or wasm-bindgen, so their module has no
+            # `__wasm_bindgen_unstable` custom section. wasm-bindgen 0.2.130
+            # still runs its externref pass on modules with reference-types
+            # and aborts with "failed to find intrinsics to enable `clone_ref`
+            # function" when there is no wasm-bindgen output. See CI-4 in
+            # docs/upstream-patches.md.
+            if ! grep -aq '__wasm_bindgen_unstable' "$wasm_path"; then
+              echo "skip $example: no wasm-bindgen metadata"
+              continue
+            fi
+            echo "wasm-bindgen $example"
+            wasm-bindgen "$wasm_path" \
+              --target web \
+              --out-dir "target/web-examples/$example" \
+              --out-name "$example"
           done
 
   build-examples-windows:
@@ -492,7 +506,7 @@ jobs:
           git push origin generated --force
 
   on-failure:
-    needs: [check-release, check-linux, check-macos, check-windows, build-examples-linux, build-examples-macos, build-examples-windows, publish]
+    needs: [check-release, check-linux, check-macos, check-windows, build-examples-linux, build-examples-macos, build-examples-windows, build-examples-web, publish]
     if: failure()
     runs-on: ubuntu-latest
     permissions:

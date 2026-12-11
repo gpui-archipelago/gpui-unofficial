@@ -74,16 +74,22 @@ small platform-neutral library, which is what lets the platform facade forward
 2. Transforms the crates (renaming packages, updating dependencies)
 3. Opens a PR, and on merge publishes to crates.io
 
-## Fixing CI failures locally
+## Investigating a failed release
+
+Start with [`.agents/skills/ci-fix-local/SKILL.md`](.agents/skills/ci-fix-local/SKILL.md)
+and [`docs/upstream-patches.md`](docs/upstream-patches.md). The skill is the
+playbook: it says where the logs are, how to reproduce with one crate, and what
+the investigation must not touch (never edit `crates/`; never publish or push
+from the investigation loop).
 
 The former `gh-aw` CI Fix agent was removed in
-[#341](https://github.com/gpui-archipelago/gpui-unofficial/pull/341). The same
-workflow now runs locally against the current checkout; it needs `gh` and
-`cargo`, not GitHub Actions or `ANTHROPIC_API_KEY`.
+[#341](https://github.com/gpui-archipelago/gpui-unofficial/pull/341); the same
+workflow runs locally against this checkout and needs `gh` and `cargo`, not
+GitHub Actions or `ANTHROPIC_API_KEY`.
 
 ```sh
-# Collect a failed run (or --issue 343 / --run <id>)
-scripts/ci-fix/collect.sh --latest
+# Collect a failed run into target/ci-fix/<run-id>/ (also --issue <n> / --latest)
+scripts/ci-fix/collect.sh --run <run-id>
 
 # Reproduce with a shallow zed clone and one cargo check
 scripts/ci-fix/reproduce.sh --run <run-id>
@@ -93,6 +99,22 @@ scripts/ci-fix/verify.sh --run <run-id>
 scripts/ci-fix/submit.sh --run <run-id> --push
 ```
 
+The collector writes a compact `context.md` (about 1k tokens). Read that, not
+`logs/` (about 130 KB), unless the excerpt is genuinely insufficient.
+
+Rules that save the most time and tokens:
+
+- **Do not fetch job logs unauthenticated.** They return
+  `403 Must have admin rights to Repository`. `collect.sh` uses the
+  authenticated `gh`.
+- **Verify the recorded tag.** `collect.sh` prefers the `check-release` output
+  and the workflow's own `--zed-tag`/`--branch` arguments, but if `meta.json`
+  holds a dependency version (this happened once: `v2.4.0`) pass `--tag`.
+- **Check the ledger first.** The cause is often an existing `CI-*`, `MAN-*` or
+  `SRC-*` entry, and every new workaround needs an entry there plus a fixture
+  test.
+- **Fix the first error, not the cascade.**
+
 A bundled headless loop can drive the fix with DeepSeek instead of an
 interactive agent:
 
@@ -101,13 +123,7 @@ DEEPSEEK_API_KEY=... python3 scripts/ci-fix/deepseek_agent.py --run <run-id>
 ```
 
 Typical cost is **$0.007-$0.03 per run** on `deepseek-flash`
-(`scripts/ci-fix/estimate-cost.sh --scenarios`). See
-[`.agents/skills/ci-fix-local/SKILL.md`](.agents/skills/ci-fix-local/SKILL.md)
-for the full playbook, constraints, and resource controls.
-
-Every transform, publish, or packaging workaround applied on top of Zed is
-recorded in [`docs/upstream-patches.md`](docs/upstream-patches.md), with the
-reason and the condition under which it can be removed.
+(`scripts/ci-fix/estimate-cost.sh --scenarios`).
 
 ## License
 

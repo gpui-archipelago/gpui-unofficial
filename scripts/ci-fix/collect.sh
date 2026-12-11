@@ -57,6 +57,7 @@ require_cmd gh jq python3 git
 if [ -n "$ISSUE" ]; then
   info "Reading issue #$ISSUE from $REPO..."
   issue_json="$(gh issue view "$ISSUE" --repo "$REPO" --json number,title,url,body,createdAt)"
+  ISSUE_TITLE="$(printf '%s' "$issue_json" | jq -r '.title')"
   RUN_ID="$(
     printf '%s' "$issue_json" \
       | jq -r '.body' \
@@ -80,6 +81,20 @@ fi
 OUT="${OUT:-$CACHE_DIR/$RUN_ID}"
 mkdir -p "$OUT/logs"
 
+# fetch_job_log <job-id> <out-file>
+#
+# Prefer the REST endpoint. `gh run view --job --log` silently returns an empty
+# file for some jobs (observed on the successful `check-release` job), which is
+# how a run ends up with a bogus detected tag.
+fetch_job_log() {
+  local job_id="$1" out="$2"
+  if gh api "repos/$REPO/actions/jobs/$job_id/logs" > "$out" 2>/dev/null && [ -s "$out" ]; then
+    return 0
+  fi
+  gh run view "$RUN_ID" --repo "$REPO" --job "$job_id" --log > "$out" 2>/dev/null || true
+  [ -s "$out" ]
+}
+
 info "Fetching run $RUN_ID metadata..."
 gh run view "$RUN_ID" --repo "$REPO" \
   --json databaseId,displayTitle,workflowName,event,status,conclusion,headBranch,headSha,createdAt,url,jobs \
@@ -102,23 +117,13 @@ while IFS=$'\t' read -r job_id job_name; do
   log="$OUT/logs/$slug.log"
 
   info "Downloading logs for $job_name ($job_id)..."
-  if ! gh api "repos/$REPO/actions/jobs/$job_id/logs" > "$log" 2>"$OUT/logs/.download-error"; then
-    warn "API log download failed for $job_name; trying 'gh run view'"
-    if ! gh run view "$RUN_ID" --repo "$REPO" --job "$job_id" --log > "$log" 2>>"$OUT/logs/.download-error"; then
-      warn "Could not download logs for $job_name"
-      rm -f "$log"
-      continue
-    fi
-  fi
-
-  if [ ! -s "$log" ]; then
-    warn "Empty log for $job_name"
+  if ! fetch_job_log "$job_id" "$log"; then
+    warn "Could not download logs for $job_name"
     rm -f "$log"
     continue
   fi
   LOG_FILES+=("$log")
 done <<< "$FAILED_JOBS"
-rm -f "$OUT/logs/.download-error"
 
 [ "${#LOG_FILES[@]}" -gt 0 ] || die "no failed-job logs were downloaded"
 
@@ -128,27 +133,37 @@ CHECK_RELEASE_ID="$(jq -r '.jobs[] | select(.name == "check-release") | .databas
 if [ -n "$CHECK_RELEASE_ID" ]; then
   check_log="$OUT/logs/check-release.log"
   if [ ! -s "$check_log" ]; then
-    gh run view "$RUN_ID" --repo "$REPO" --job "$CHECK_RELEASE_ID" --log \
-      > "$check_log" 2>/dev/null || rm -f "$check_log"
+    fetch_job_log "$CHECK_RELEASE_ID" "$check_log" || rm -f "$check_log"
   fi
 fi
 
-# Fall back to the run title, then to a version mentioned anywhere in the logs.
-ZED_TAG="$(
-  grep -ahoE '(Latest zed tag|Using manual tag): v[0-9]+\.[0-9]+\.[0-9]+' "$OUT/logs/check-release.log" 2>/dev/null \
-    | head -1 | grep -oE 'v[0-9]+\.[0-9]+\.[0-9]+' || true
-)"
+# Resolve the tag from the most authoritative source available, in order:
+#
+#   1. the check-release log (it prints the tag it selected);
+#   2. the failure issue title (`Release failed for vX`);
+#   3. the workflow's own echoed `run:` scripts (`--zed-tag vX`, `--branch vX`).
+#
+# Do NOT fall back to "the most common vX.Y.Z anywhere in the logs": dependency
+# versions are far more frequent (a run once recorded `v2.4.0` this way) and a
+# wrong tag sends reproduce.sh at a nonexistent zed tag.
+ZED_TAG=""
+if [ -s "$OUT/logs/check-release.log" ]; then
+  ZED_TAG="$(
+    grep -ahoE '(Latest zed tag|Using manual tag): v[0-9]+\.[0-9]+\.[0-9]+' "$OUT/logs/check-release.log" 2>/dev/null \
+      | head -1 | grep -oE 'v[0-9]+\.[0-9]+\.[0-9]+' || true
+  )"
+fi
+if [ -z "$ZED_TAG" ] && [ -n "${ISSUE_TITLE:-}" ]; then
+  ZED_TAG="$(printf '%s' "$ISSUE_TITLE" | grep -oE 'v[0-9]+\.[0-9]+\.[0-9]+' | head -1 || true)"
+fi
 if [ -z "$ZED_TAG" ]; then
   ZED_TAG="$(
-    grep -ahoE '(Latest zed tag|Using manual tag): v[0-9]+\.[0-9]+\.[0-9]+' "$OUT"/logs/*.log 2>/dev/null \
+    grep -ahoE -e '--zed-tag v[0-9]+\.[0-9]+\.[0-9]+' -e '--branch v[0-9]+\.[0-9]+\.[0-9]+' "$OUT"/logs/*.log 2>/dev/null \
       | head -1 | grep -oE 'v[0-9]+\.[0-9]+\.[0-9]+' || true
   )"
 fi
 if [ -z "$ZED_TAG" ]; then
   ZED_TAG="$(jq -r '.displayTitle // empty' "$OUT/meta.json" | grep -oE 'v[0-9]+\.[0-9]+\.[0-9]+' | head -1 || true)"
-fi
-if [ -z "$ZED_TAG" ]; then
-  ZED_TAG="$(grep -ahoE 'v[0-9]+\.[0-9]+\.[0-9]+' "$OUT"/logs/*.log 2>/dev/null | sort | uniq -c | sort -rn | head -1 | grep -oE 'v[0-9]+\.[0-9]+\.[0-9]+' || true)"
 fi
 if [ -n "$ZED_TAG" ]; then
   info "Detected zed tag: $ZED_TAG"
